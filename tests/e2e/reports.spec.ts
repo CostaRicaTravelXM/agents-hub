@@ -63,6 +63,29 @@ test.describe("admin reports", () => {
     const mail = (await findMail(boss, name))!;
     expect(mail.To.map((t) => t.Address).sort()).toEqual([boss, "second@reports.test"].sort());
 
+    // Dates chosen by hand: the first day, then the last, from the calendar.
+    const crDay = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Costa_Rica", month: "short", day: "numeric", year: "numeric" }).format(d);
+    const today = crDay(new Date());
+    const first = today.replace(/ \d+,/, " 1,");
+    await page.getByLabel("Period", { exact: true }).selectOption({ label: "Dates I choose" });
+    await expect(page.getByText("Choose the first and the last day to see the report for those dates.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send me a test" })).toBeDisabled();
+    await page.getByLabel("First and last day").click();
+    const calendar = page.getByRole("dialog");
+    await expect(calendar.getByText("Choose the first day.")).toBeVisible();
+    await calendar.getByRole("button", { name: first, exact: true }).click();
+    await expect(calendar.getByText(`First day: ${first}. Now choose the last day.`)).toBeVisible();
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/report-dates.png` });
+    await calendar.getByRole("button", { name: today, exact: true }).click();
+    await expect(calendar).toHaveCount(0);
+    await expect(page.getByLabel("First and last day")).toContainText(first);
+    await expect(page.getByLabel("First and last day")).toContainText(today);
+    await expect(frame.getByRole("heading", { name, level: 1 })).toBeVisible();
+    await expect(frame.getByText(today === first ? today : new RegExp(`${first.split(",")[0]} – ${today.split(" ")[1].replace(",", "")}, `))).toBeVisible();
+    await page.getByRole("button", { name: "Send now" }).click();
+    await expect(page.getByRole("alertdialog")).toContainText(today === first ? `It covers ${today}` : `It covers ${first} to ${today}`);
+    await page.getByRole("alertdialog").getByRole("button", { name: "Cancel" }).click();
+
     // Both sends are in the history; then pause and delete.
     await page.goto("/admin/reports");
     const history = page.getByRole("region", { name: "Sent recently" });

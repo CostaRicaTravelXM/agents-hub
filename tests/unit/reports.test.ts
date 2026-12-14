@@ -1,13 +1,41 @@
 import { describe, expect, it } from "vitest";
 import { buildReport, type CompletionRow } from "@/lib/reports/build";
 import { escapeHtml, renderReportHtml, renderReportText, reportSubject } from "@/lib/reports/render";
-import { choosePeriod, closeBefore, lastClose, nextClose, periodEndingAt, periodLabel } from "@/lib/reports/schedule";
+import { choosePeriod, closeBefore, customPeriod, lastClose, nextClose, periodEndingAt, periodLabel, reportToday } from "@/lib/reports/schedule";
 
 // 6 pm in Costa Rica is midnight UTC the next day.
 const cr = (iso: string) => new Date(`${iso}-06:00`);
 
 describe("report schedule", () => {
   const twice = { frequency: "semimonthly", weekday: 0 } as const;
+
+  it("covers the days chosen by hand exactly as the automatic report for those days would", () => {
+    const now = cr("2026-12-20T10:00:00");
+    expect(reportToday(now)).toBe("2026-12-20");
+    expect(reportToday(cr("2026-12-20T23:30:00"))).toBe("2026-12-20");
+    // Dec 1 to 15 is the semimonthly period that closes on the 15th.
+    const chosen = customPeriod({ from: "2026-12-01", to: "2026-12-15" }, now)!;
+    expect(chosen).toEqual(periodEndingAt(twice, cr("2026-12-15T18:00:00")));
+    expect(periodLabel(chosen)).toBe("Dec 1 – 15, 2026");
+    expect(choosePeriod(twice, { from: "2026-12-01", to: "2026-12-15" }, now)).toEqual(chosen);
+    // One day, and a range across a year.
+    expect(periodLabel(customPeriod({ from: "2026-12-10", to: "2026-12-10" }, now)!)).toBe("Dec 10, 2026");
+    expect(periodLabel(customPeriod({ from: "2025-12-28", to: "2026-01-03" }, now)!)).toBe("Dec 28, 2025 – Jan 3, 2026");
+    // Ending today runs up to now, evening included.
+    const late = cr("2026-12-20T21:00:00");
+    expect(customPeriod({ from: "2026-12-18", to: "2026-12-20" }, late)!.end).toEqual(late);
+    expect(periodLabel(customPeriod({ from: "2026-12-18", to: "2026-12-20" }, late)!)).toBe("Dec 18 – 20, 2026");
+  });
+
+  it("refuses chosen days that are out of order, in the future or not real dates", () => {
+    const now = cr("2026-12-20T10:00:00");
+    expect(customPeriod({ from: "2026-12-15", to: "2026-12-01" }, now)).toBeNull();
+    expect(customPeriod({ from: "2026-12-01", to: "2026-12-21" }, now)).toBeNull();
+    expect(customPeriod({ from: "2026-02-31", to: "2026-03-05" }, now)).toBeNull();
+    expect(customPeriod({ from: "yesterday", to: "2026-12-01" }, now)).toBeNull();
+    expect(customPeriod({ from: "2020-01-01", to: "2026-12-01" }, now)).toBeNull();
+    expect(() => choosePeriod(twice, { from: "2026-12-15", to: "2026-12-01" }, now)).toThrow(/first and a last day/);
+  });
 
   it("closes on the 15th and the last day of the month at 6 pm Costa Rica time", () => {
     expect(lastClose(twice, cr("2026-12-11T09:00:00"))).toEqual(cr("2026-11-30T18:00:00"));

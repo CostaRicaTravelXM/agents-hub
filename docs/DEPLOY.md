@@ -254,7 +254,7 @@ Until step 2 is done the Reports page says email is not connected, and nothing i
 
 Two tools that came from the TravelXM Tools Suite (the `PDFOptimizer` repository). No migration.
 
-**PDF Optimizer** is for every signed-in agent (`/pdf-optimizer`, in the main menu) and for admins (Admin → Tools). It needs nothing: it runs in the browser and uploads nothing, and the page says so.
+**PDF Optimizer** is for every signed-in agent (Tools in the main menu, `/tools/pdf-optimizer`) and for admins (Admin → Tools). It needs nothing: it runs in the browser and uploads nothing, and the page says so.
 
 **Email Images** is for admins only.
 

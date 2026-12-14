@@ -175,7 +175,7 @@ function put(
     xhr.onerror = () =>
       reject(
         new UploadError(
-          `${item.path}: could not reach the bucket. If this happens to every file, check the bucket's CORS policy allows PUT from this site.`,
+          `${item.path}: the bucket did not accept the upload. If this happens to every file, the Hub's storage key may not be allowed to write to this bucket, or the bucket's CORS policy does not allow PUT from this site.`,
         ),
       );
     xhr.ontimeout = () => reject(new UploadError(`${item.path}: timed out.`));

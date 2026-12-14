@@ -65,15 +65,51 @@ export function nextClose(c: Cadence, now: Date): Date {
 }
 
 export type Period = { start: Date; end: Date };
-export type PeriodChoice = "current" | "last";
+/** A chosen first and last day, as "2026-12-01". */
+export type DayRange = { from: string; to: string };
+export type PeriodChoice = "current" | "last" | DayRange;
+
+/** Today's calendar date in Costa Rica, as "2026-12-14". */
+export function reportToday(now: Date): string {
+  return new Date(now.getTime() + OFFSET_HOURS * HOUR).toISOString().slice(0, 10);
+}
+
+const DAY_STRING = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/**
+ * The period for a first and a last day chosen by hand. A report's day closes at 6 pm, so
+ * "Dec 1 to Dec 15" is exactly what the automatic report for those days covers: from 6 pm
+ * on Nov 30 to 6 pm on Dec 15. When the last day is today it runs up to now instead.
+ * Null when the days are not real dates, are in the wrong order, reach past today or
+ * span more than two years.
+ */
+export function customPeriod(range: DayRange, now: Date): Period | null {
+  const a = DAY_STRING.exec(range.from);
+  const b = DAY_STRING.exec(range.to);
+  if (!a || !b) return null;
+  const start = closeOf(+a[1], +a[2] - 1, +a[3] - 1);
+  const lastClose = closeOf(+b[1], +b[2] - 1, +b[3]);
+  // "2026-02-31" would roll over into March: refuse it instead of guessing.
+  const sameDay = (d: Date, day: string) => new Date(d.getTime() + OFFSET_HOURS * HOUR).toISOString().slice(0, 10) === day;
+  if (!sameDay(new Date(start.getTime() + DAY), range.from) || !sameDay(lastClose, range.to)) return null;
+  const today = reportToday(now);
+  if (range.from > range.to || range.to > today) return null;
+  if (lastClose.getTime() - start.getTime() > 731 * DAY) return null;
+  return { start, end: range.to === today ? now : lastClose };
+}
 
 /** The period a scheduled report covers when it closes at `close`. */
 export function periodEndingAt(c: Cadence, close: Date): Period {
   return { start: closeBefore(c, close), end: close };
 }
 
-/** "current": since the last close, up to now. "last": the last finished period. */
+/** "current": since the last close, up to now. "last": the last finished period. Or the days chosen by hand. */
 export function choosePeriod(c: Cadence, choice: PeriodChoice, now: Date): Period {
+  if (typeof choice === "object") {
+    const period = customPeriod(choice, now);
+    if (!period) throw new Error("Choose a first and a last day, no later than today.");
+    return period;
+  }
   const last = lastClose(c, now);
   return choice === "last" ? periodEndingAt(c, last) : { start: last, end: now };
 }

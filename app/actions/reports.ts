@@ -80,7 +80,8 @@ export async function setReportEnabled(id: string, enabled: boolean): Promise<Re
   }
 }
 
-const periodChoice = z.enum(["current", "last"]);
+const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const periodChoice = z.union([z.enum(["current", "last"]), z.object({ from: dayString, to: dayString })]);
 
 /**
  * Sends the saved report right away: to the admin alone (`test`), or to everyone on its list.

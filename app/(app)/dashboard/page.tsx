@@ -7,7 +7,7 @@ import { getCatalog, getCourseDetail } from "@/lib/queries";
 import { hubCounts, listCurrentOffers, listFamTrips } from "@/lib/hub/queries";
 import { famTripTiming } from "@/lib/hub/fam";
 import { lessonHref, nextLesson } from "@/lib/course";
-import { HOME_MODULES } from "@/components/shell/nav-config";
+import { HOME_MODULES, HUB_TOOLS } from "@/components/shell/nav-config";
 import { Page } from "@/components/shell/app-shell";
 import { ModuleTile } from "@/components/hub/module-tile";
 import { Button } from "@/components/ui/button";
@@ -50,7 +50,7 @@ export default async function DashboardPage() {
   const suggested = current ? null : (catalog.find((c) => c.featured && !c.enrollment) ?? catalog.find((c) => !c.enrollment) ?? null);
 
   const countFor = (id: string) =>
-    id === "learning" ? catalog.length : id === "fam" ? counts.famTrips : id === "offers" ? counts.offers : id === "books" ? counts.books : null;
+    id === "learning" ? catalog.length : id === "fam" ? counts.famTrips : id === "offers" ? counts.offers : id === "books" ? counts.books : id === "tools" ? HUB_TOOLS.length : null;
 
   const lead = current && upNext ? current : suggested;
 

@@ -10,7 +10,7 @@ import { ReportForm } from "@/components/admin/report-form";
 import { ReportSend } from "@/components/admin/report-send";
 import { StatusDot } from "@/components/ui/surface";
 import { cadenceOf } from "@/lib/reports/run";
-import { cadenceLabel, choosePeriod, formatClose, nextClose, periodLabel } from "@/lib/reports/schedule";
+import { cadenceLabel, choosePeriod, formatClose, nextClose, periodLabel, reportToday } from "@/lib/reports/schedule";
 
 export const metadata: Metadata = { title: "Edit report" };
 
@@ -54,6 +54,7 @@ export default async function EditReportPage({ params }: PageProps<"/admin/repor
             yourEmail={viewer.email}
             canSend={canSend}
             canSendAll={can(viewer, "reports", "update")}
+            today={reportToday(now)}
             periods={{ current: periodLabel(choosePeriod(cadence, "current", now)), last: periodLabel(choosePeriod(cadence, "last", now)) }}
           />
         </Panel>

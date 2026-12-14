@@ -145,8 +145,12 @@ test.describe("admin tools", () => {
   test("an agent shrinks a PDF and is told it never leaves their computer", async ({ page }) => {
     const source = await heavyPdf();
     await signIn(page, "agent@travelxm.test");
-    await page.goto("/pdf-optimizer");
+    await page.getByRole("navigation", { name: "Main" }).first().getByRole("link", { name: "Tools", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Tools", level: 1 })).toBeVisible();
+    await page.getByRole("link", { name: /PDF Optimizer/ }).click();
+    await expect(page).toHaveURL(/\/tools\/pdf-optimizer$/);
     await expect(page.getByRole("heading", { name: "PDF Optimizer", level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Tools", exact: true }).last()).toHaveAttribute("href", "/tools");
     const privacy = page.getByRole("region", { name: "Your PDFs stay on your computer" });
     await expect(privacy).toContainText("TravelXM never receives them and cannot see what you optimize");
 

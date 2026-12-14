@@ -173,9 +173,9 @@ export function EmailImages() {
       setFinished({
         html: result.html,
         replaced: result.replaced,
-        // An unconverted image is in the archive, it just was not uploaded. It has its own
-        // message, so it is not also called missing.
-        missed: result.missed.filter((m) => !unconverted.some((u) => u.path === m)),
+        // An unconverted image, or one whose upload failed, is in the archive: it just was
+        // not uploaded. Each has its own message, so it is not also called missing.
+        missed: result.missed.filter((m) => !results.some((o) => o.originalPath === m)),
         urls: [...byOriginal].map(([path, url]) => ({ path, url })),
         failed: items.length - uploaded.size,
         unconverted,

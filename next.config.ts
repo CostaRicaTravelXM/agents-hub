@@ -50,6 +50,7 @@ const nextConfig: NextConfig = {
     return [
       { source: "/masterclasses", destination: "/courses?category=masterclasses", permanent: true },
       { source: "/masterclasses/:slug", destination: "/courses/:slug", permanent: true },
+      { source: "/pdf-optimizer", destination: "/tools/pdf-optimizer", permanent: true },
     ];
   },
   async headers() {

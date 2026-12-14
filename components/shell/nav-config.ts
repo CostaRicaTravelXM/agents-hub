@@ -7,6 +7,7 @@ import {
   House,
   PlaneTakeoff,
   UserRound,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -16,7 +17,7 @@ import {
  * here and it appears everywhere.
  */
 export type HubNavItem = {
-  id: "home" | "learning" | "fam" | "offers" | "books" | "marketing" | "pdf" | "profile";
+  id: "home" | "learning" | "fam" | "offers" | "books" | "marketing" | "tools" | "profile";
   href: string;
   label: string;
   /** One plain sentence under the label on Home and in the More sheet. */
@@ -50,8 +51,13 @@ const ITEMS: HubNavItem[] = [
   { id: "offers", href: "/offers", label: "Current Offers", description: "Deals you can sell right now.", icon: BadgePercent, countNoun: ["offer", "offers"], mobile: "more" },
   { id: "books", href: "/books", label: "Books", description: "Guides to read page by page.", icon: BookOpen, match: ["/books", "/read"], countNoun: ["book", "books"], mobile: "more" },
   { id: "marketing", href: "/marketing", label: "Marketing Assets", description: "Photos, videos and materials for your clients.", icon: FolderOpen, mobile: "more" },
-  { id: "pdf", href: "/pdf-optimizer", label: "PDF Optimizer", description: "Make a PDF small enough to email.", icon: FileDown, mobile: "more" },
+  { id: "tools", href: "/tools", label: "Tools", description: "Small helpers for your work with clients.", icon: Wrench, countNoun: ["tool", "tools"], mobile: "more" },
   { id: "profile", href: "/profile", label: "Profile", description: "Your name, agency and sign-in details.", icon: UserRound, mobile: "tab" },
+];
+
+/** What is inside Tools. Add a tool here and it appears on the Tools page. */
+export const HUB_TOOLS: { href: string; label: string; description: string; icon: LucideIcon }[] = [
+  { href: "/tools/pdf-optimizer", label: "PDF Optimizer", description: "Make a PDF small enough to email. Your files stay on your computer.", icon: FileDown },
 ];
 
 /** Items in display order. */
@@ -79,6 +85,6 @@ export const MODULE_TINT: Record<HubNavItem["id"], string> = {
   offers: "bg-sunset/20",
   books: "bg-toucan/30",
   marketing: "bg-rose/15",
-  pdf: "bg-lime/20",
+  tools: "bg-lime/20",
   profile: "bg-sunken",
 };

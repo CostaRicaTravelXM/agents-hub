@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { can, getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { cadenceOf, composeReport } from "@/lib/reports/run";
-import { choosePeriod } from "@/lib/reports/schedule";
+import { choosePeriod, customPeriod } from "@/lib/reports/schedule";
 
 /** Admins only. The report exactly as it would be emailed now, for the preview frame in Admin → Reports. */
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/admin/reports/[id]/preview">) {
@@ -13,8 +13,16 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/admin/re
   const { data: schedule } = await supabase.from("hub_report_schedules").select("*").eq("id", id).maybeSingle();
   if (!schedule) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const choice = request.nextUrl.searchParams.get("period") === "last" ? "last" : "current";
-  const report = await composeReport(schedule, choosePeriod(cadenceOf(schedule), choice, new Date()));
+  const query = request.nextUrl.searchParams;
+  const now = new Date();
+  let period;
+  if (query.get("period") === "custom") {
+    period = customPeriod({ from: query.get("from") ?? "", to: query.get("to") ?? "" }, now);
+    if (!period) return NextResponse.json({ error: "Choose a first and a last day, no later than today." }, { status: 400 });
+  } else {
+    period = choosePeriod(cadenceOf(schedule), query.get("period") === "last" ? "last" : "current", now);
+  }
+  const report = await composeReport(schedule, period);
   const download = request.nextUrl.searchParams.get("download") === "1";
   return new NextResponse(report.html, {
     headers: {
