@@ -1,0 +1,110 @@
+/**
+ * When each report goes out, and the dates it covers. No I/O: safe on the client.
+ *
+ * Reports close at 6 pm Costa Rica time (UTC-6 all year, no daylight saving):
+ *   weekly       every chosen weekday
+ *   semimonthly  the 15th and the last day of the month
+ *   monthly      the last day of the month
+ * A report covers everything since the previous close, so nothing falls between two reports.
+ */
+export const FREQUENCIES = ["weekly", "semimonthly", "monthly"] as const;
+export type Frequency = (typeof FREQUENCIES)[number];
+export type Cadence = { frequency: Frequency; weekday: number };
+
+export const FREQUENCY_LABEL: Record<Frequency, string> = {
+  weekly: "Every week",
+  semimonthly: "Twice a month (the 15th and the last day)",
+  monthly: "Every month (the last day)",
+};
+export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+export const REPORT_TIME_ZONE = "America/Costa_Rica";
+const OFFSET_HOURS = -6;
+const CLOSE_HOUR = 18;
+const HOUR = 3600_000;
+const DAY = 24 * HOUR;
+
+/** 6 pm Costa Rica on a calendar day, as a real instant. Day 0 is the last day of the month before. */
+function closeOf(year: number, month: number, day: number) {
+  return new Date(Date.UTC(year, month, day, CLOSE_HOUR - OFFSET_HOURS));
+}
+
+/** Every close around `now`, oldest first: far enough back and forward for last, previous and next. */
+function closes(c: Cadence, now: Date): Date[] {
+  const local = new Date(now.getTime() + OFFSET_HOURS * HOUR);
+  const y = local.getUTCFullYear();
+  const m = local.getUTCMonth();
+  const out: Date[] = [];
+  if (c.frequency === "weekly") {
+    for (let d = -15; d <= 8; d++) {
+      const day = closeOf(y, m, local.getUTCDate() + d);
+      if (new Date(day.getTime() + OFFSET_HOURS * HOUR).getUTCDay() === c.weekday) out.push(day);
+    }
+  } else {
+    for (let i = -2; i <= 2; i++) {
+      if (c.frequency === "semimonthly") out.push(closeOf(y, m + i, 15));
+      out.push(closeOf(y, m + i + 1, 0));
+    }
+  }
+  return out.sort((a, b) => a.getTime() - b.getTime());
+}
+
+/** The most recent close at or before `now`. */
+export function lastClose(c: Cadence, now: Date): Date {
+  return closes(c, now).filter((d) => d.getTime() <= now.getTime()).at(-1)!;
+}
+
+/** The close before a given close: where that report's period starts. */
+export function closeBefore(c: Cadence, close: Date): Date {
+  return closes(c, close).filter((d) => d.getTime() < close.getTime()).at(-1)!;
+}
+
+/** The next close after `now`. */
+export function nextClose(c: Cadence, now: Date): Date {
+  return closes(c, now).find((d) => d.getTime() > now.getTime())!;
+}
+
+export type Period = { start: Date; end: Date };
+export type PeriodChoice = "current" | "last";
+
+/** The period a scheduled report covers when it closes at `close`. */
+export function periodEndingAt(c: Cadence, close: Date): Period {
+  return { start: closeBefore(c, close), end: close };
+}
+
+/** "current": since the last close, up to now. "last": the last finished period. */
+export function choosePeriod(c: Cadence, choice: PeriodChoice, now: Date): Period {
+  const last = lastClose(c, now);
+  return choice === "last" ? periodEndingAt(c, last) : { start: last, end: now };
+}
+
+const dayFormat = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: REPORT_TIME_ZONE, ...opts });
+
+/**
+ * "Dec 1 – 15, 2026". A period starts at 6 pm, so its first full day is the day after;
+ * a period that ends before its first full day began (a preview minutes after a close) shows that one day.
+ */
+export function periodLabel(p: Period): string {
+  const firstDay = new Date(Math.min(p.start.getTime() + DAY, Math.max(p.end.getTime(), p.start.getTime())));
+  const parts = (d: Date) => Object.fromEntries(dayFormat({ month: "short", day: "numeric", year: "numeric" }).formatToParts(d).map((x) => [x.type, x.value]));
+  const a = parts(firstDay);
+  const b = parts(p.end);
+  if (a.year !== b.year) return `${a.month} ${a.day}, ${a.year} – ${b.month} ${b.day}, ${b.year}`;
+  if (a.month !== b.month) return `${a.month} ${a.day} – ${b.month} ${b.day}, ${b.year}`;
+  if (a.day === b.day) return `${b.month} ${b.day}, ${b.year}`;
+  return `${a.month} ${a.day} – ${b.day}, ${b.year}`;
+}
+
+/** "Tue, Dec 15" in Costa Rica time. */
+export function formatClose(d: Date): string {
+  return dayFormat({ weekday: "short", month: "short", day: "numeric" }).format(d);
+}
+
+/** "Dec 15, 2026" in Costa Rica time. */
+export function formatDay(d: Date | string): string {
+  return dayFormat({ month: "short", day: "numeric", year: "numeric" }).format(new Date(d));
+}
+
+export function cadenceLabel(c: Cadence): string {
+  return c.frequency === "weekly" ? `Every ${WEEKDAYS[c.weekday]}` : c.frequency === "semimonthly" ? "The 15th and the last day of the month" : "The last day of the month";
+}

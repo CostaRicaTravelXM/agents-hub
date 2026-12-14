@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Users } from "lucide-react";
-import { isAdmin, requireStaff } from "@/lib/auth";
+import { can, requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader, Panel, Table, Td, Th } from "@/components/admin/ui";
 import { GroupForm } from "@/components/admin/group-editors";
@@ -11,8 +11,8 @@ import { formatDate } from "@/lib/utils";
 export const metadata: Metadata = { title: "Groups" };
 
 export default async function GroupsPage() {
-  const viewer = await requireStaff();
-  const admin = isAdmin(viewer.profile);
+  const viewer = await requirePermission("groups");
+  const canCreate = can(viewer, "groups", "create");
   const supabase = await createClient();
   const { data: groups } = await supabase
     .from("groups")
@@ -62,8 +62,8 @@ export default async function GroupsPage() {
             <EmptyState icon={<Users aria-hidden />} title="No groups yet" body="Create a group for a partner program, a cohort or a single agency." />
           )}
         </div>
-        <Panel title="New group" description={admin ? "You can add members and courses next." : "Only admins can create groups."}>
-          <GroupForm canEdit={admin} />
+        <Panel title="New group" description={canCreate ? "You can add members and courses next." : "Your role cannot create groups."}>
+          <GroupForm canEdit={canCreate} />
         </Panel>
       </div>
     </>

@@ -10,7 +10,7 @@ test("the Hub shell: sidebar, home tiles and the wordmark", async ({ page }) => 
   await signIn(page, "agent@travelxm.test");
   await expect(page).toHaveURL(/\/dashboard/);
   const nav = page.getByRole("navigation", { name: "Main" }).first();
-  for (const label of ["Home", "Learning", "FAM Trips", "Current Offers", "Books", "Marketing Assets", "Profile"]) {
+  for (const label of ["Home", "Learning", "FAM Trips", "Current Offers", "Books", "Marketing Assets", "PDF Optimizer", "Profile"]) {
     await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
   }
   await expect(page.getByText("Agents Hub").first()).toBeVisible();

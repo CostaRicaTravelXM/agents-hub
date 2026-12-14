@@ -2,7 +2,7 @@
 
 import { refresh } from "next/cache";
 import { z } from "zod";
-import { fail, nullableText, staffClient, uuid, type Result } from "@/lib/actions";
+import { fail, nullableText, permClient, uuid, type Result } from "@/lib/actions";
 import { deleteObject } from "@/lib/storage";
 import { PAGE_WIDTHS, inspectBook, renderBookPage } from "@/lib/hub/books-render";
 import { slugify } from "@/lib/utils";
@@ -76,7 +76,7 @@ const famTripSchema = z
 
 export async function saveFamTrip(id: string | null, input: z.input<typeof famTripSchema>): Promise<Result<Id>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("fam_trips", id ? "update" : "create");
     const { group_ids, ...v } = famTripSchema.parse(input);
     const row = { ...v, slug: slugify(v.slug || v.title), body: (v.body ?? null) as Json };
     let tripId: string;
@@ -113,7 +113,7 @@ export async function saveFamTrip(id: string | null, input: z.input<typeof famTr
 
 export async function deleteFamTrip(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("fam_trips", "delete");
     const { data: t } = await supabase.from("hub_fam_trips").select("image_key, file_key").eq("id", uuid.parse(id)).single();
     const { error } = await supabase.from("hub_fam_trips").delete().eq("id", id);
     if (error) throw error;
@@ -150,7 +150,7 @@ const offerSchema = z
 
 export async function saveOffer(id: string | null, input: z.input<typeof offerSchema>): Promise<Result<Id>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("offers", id ? "update" : "create");
     const v = offerSchema.parse(input);
     const row = { ...v, slug: slugify(v.slug || v.title), body: (v.body ?? null) as Json };
     if (id) {
@@ -178,7 +178,7 @@ export async function saveOffer(id: string | null, input: z.input<typeof offerSc
 
 export async function deleteOffer(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("offers", "delete");
     const { data: o } = await supabase.from("hub_offers").select("image_key, file_key").eq("id", uuid.parse(id)).single();
     const { error } = await supabase.from("hub_offers").delete().eq("id", id);
     if (error) throw error;
@@ -203,7 +203,7 @@ const bookSchema = z.object({
   status,
 });
 
-async function refreshBookMeta(supabase: Awaited<ReturnType<typeof staffClient>>["supabase"], id: string) {
+async function refreshBookMeta(supabase: Awaited<ReturnType<typeof permClient>>["supabase"], id: string) {
   const { data: book } = await supabase.from("hub_books").select("id, file_key, file_version").eq("id", id).single();
   if (!book?.file_key) return { ok: false as const, error: "This book has no PDF yet." };
   try {
@@ -219,7 +219,7 @@ async function refreshBookMeta(supabase: Awaited<ReturnType<typeof staffClient>>
 
 export async function saveBook(id: string | null, input: z.input<typeof bookSchema>): Promise<Result<Id>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("books", id ? "update" : "create");
     const v = bookSchema.parse(input);
     if (v.status === "published" && !v.file_key) return { ok: false, error: "Upload the PDF before publishing." };
     const row = { ...v, slug: slugify(v.slug || v.title) };
@@ -256,7 +256,7 @@ export async function saveBook(id: string | null, input: z.input<typeof bookSche
 
 export async function inspectBookAction(id: string): Promise<Result<{ pageCount: number; pageAspect: number }>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("books", "create", "update");
     const r = await refreshBookMeta(supabase, uuid.parse(id));
     if (r.ok) refresh();
     return r;
@@ -272,7 +272,7 @@ export async function inspectBookAction(id: string): Promise<Result<{ pageCount:
  */
 export async function prepareBookPages(id: string, from: number): Promise<Result<{ next: number | null; pageCount: number }>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("books", "create", "update");
     const { data: book } = await supabase.from("hub_books").select("id, file_key, file_version, page_count").eq("id", uuid.parse(id)).single();
     if (!book?.file_key || !book.page_count) return { ok: false, error: "Read the PDF first." };
     const last = Math.min(book.page_count, from + 3);
@@ -287,7 +287,7 @@ export async function prepareBookPages(id: string, from: number): Promise<Result
 
 export async function deleteBook(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("books", "delete");
     const { data: b } = await supabase.from("hub_books").select("cover_key, file_key").eq("id", uuid.parse(id)).single();
     const { error } = await supabase.from("hub_books").delete().eq("id", id);
     if (error) throw error;
@@ -313,7 +313,7 @@ const linkSchema = z.object({
 
 export async function saveLink(id: string | null, input: z.input<typeof linkSchema>): Promise<Result<Id>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("links", id ? "update" : "create");
     const v = linkSchema.parse(input);
     if (id) {
       const { error } = await supabase.from("hub_links").update(v).eq("id", uuid.parse(id));
@@ -337,7 +337,7 @@ export async function saveLink(id: string | null, input: z.input<typeof linkSche
 
 export async function deleteLink(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("links", "delete");
     const { error } = await supabase.from("hub_links").delete().eq("id", uuid.parse(id));
     if (error) throw error;
     refresh();

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader } from "@/components/admin/ui";
 import { CourseForm } from "@/components/admin/course-form";
@@ -7,7 +7,7 @@ import { CourseForm } from "@/components/admin/course-form";
 export const metadata: Metadata = { title: "New course" };
 
 export default async function NewCourse() {
-  await requireStaff();
+  await requirePermission("courses", "create");
   const supabase = await createClient();
   const { data: categories } = await supabase.from("categories").select("id, name").order("sort_order");
   return (

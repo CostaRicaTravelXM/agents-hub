@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { isAdmin, requireStaff } from "@/lib/auth";
+import { can, requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import { AdminHeader, Panel } from "@/components/admin/ui";
@@ -9,8 +9,8 @@ import { AddMembers, DeleteGroup, GroupCourses, GroupForm, InviteLink, MemberRow
 export const metadata: Metadata = { title: "Group" };
 
 export default async function GroupPage({ params }: PageProps<"/admin/groups/[id]">) {
-  const viewer = await requireStaff();
-  const admin = isAdmin(viewer.profile);
+  const viewer = await requirePermission("groups");
+  const canEdit = can(viewer, "groups", "update");
   const { id } = await params;
   const supabase = await createClient();
   const [{ data: group }, { data: courses }] = await Promise.all([
@@ -31,15 +31,15 @@ export default async function GroupPage({ params }: PageProps<"/admin/groups/[id
         back={{ href: "/admin/groups", label: "Groups" }}
         title={group.name}
         description={`${members.length} members · ${group.course_groups.length} courses`}
-        actions={admin ? <DeleteGroup groupId={group.id} name={group.name} /> : null}
+        actions={can(viewer, "groups", "delete") ? <DeleteGroup groupId={group.id} name={group.name} /> : null}
       />
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_400px]">
         <div className="space-y-6">
           <Panel title="Invite link" description="Anyone who opens it can create an account and join this group in one step.">
-            <InviteLink groupId={group.id} code={group.join_code} enabled={group.join_enabled} canEdit={admin} baseUrl={env.appUrl} />
+            <InviteLink groupId={group.id} code={group.join_code} enabled={group.join_enabled} canEdit={canEdit} baseUrl={env.appUrl} />
           </Panel>
           <Panel title={`Members (${members.length})`}>
-            {admin ? (
+            {canEdit ? (
               <div className="mb-5 border-b border-line pb-5">
                 <AddMembers groupId={group.id} />
               </div>
@@ -71,7 +71,7 @@ export default async function GroupPage({ params }: PageProps<"/admin/groups/[id
             <GroupCourses groupId={group.id} courses={courses ?? []} selected={group.course_groups.map((c) => c.course_id)} />
           </Panel>
           <Panel title="Settings">
-            <GroupForm group={group} canEdit={admin} />
+            <GroupForm group={group} canEdit={canEdit} />
           </Panel>
         </div>
       </div>

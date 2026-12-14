@@ -1234,6 +1234,194 @@ export type Database = {
         }
         Relationships: []
       }
+      hub_report_runs: {
+        Row: {
+          attempts: number
+          created_at: string
+          error: string | null
+          finished_at: string | null
+          id: string
+          period_end: string
+          period_start: string
+          recipients: string[]
+          schedule_id: string
+          sent_by: string | null
+          stats: Json
+          status: string
+          subject: string | null
+          trigger: string
+        }
+        Insert: {
+          attempts?: number
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          period_end: string
+          period_start: string
+          recipients: string[]
+          schedule_id: string
+          sent_by?: string | null
+          stats?: Json
+          status?: string
+          subject?: string | null
+          trigger: string
+        }
+        Update: {
+          attempts?: number
+          created_at?: string
+          error?: string | null
+          finished_at?: string | null
+          id?: string
+          period_end?: string
+          period_start?: string
+          recipients?: string[]
+          schedule_id?: string
+          sent_by?: string | null
+          stats?: Json
+          status?: string
+          subject?: string | null
+          trigger?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_report_runs_schedule_id_fkey"
+            columns: ["schedule_id"]
+            isOneToOne: false
+            referencedRelation: "hub_report_schedules"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_report_runs_sent_by_fkey"
+            columns: ["sent_by"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_report_runs_sent_by_fkey"
+            columns: ["sent_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_report_schedules: {
+        Row: {
+          category_id: string | null
+          created_at: string
+          created_by: string | null
+          enabled: boolean
+          frequency: string
+          id: string
+          name: string
+          note: string | null
+          recipients: string[]
+          sections: string[]
+          updated_at: string
+          weekday: number
+        }
+        Insert: {
+          category_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          frequency?: string
+          id?: string
+          name: string
+          note?: string | null
+          recipients: string[]
+          sections?: string[]
+          updated_at?: string
+          weekday?: number
+        }
+        Update: {
+          category_id?: string | null
+          created_at?: string
+          created_by?: string | null
+          enabled?: boolean
+          frequency?: string
+          id?: string
+          name?: string
+          note?: string | null
+          recipients?: string[]
+          sections?: string[]
+          updated_at?: string
+          weekday?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_report_schedules_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "categories"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_report_schedules_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_report_schedules_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_roles: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          description: string | null
+          id: string
+          name: string
+          permissions: Json
+          system_key: string | null
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          permissions?: Json
+          system_key?: string | null
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          permissions?: Json
+          system_key?: string | null
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_roles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_roles_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       learning_events: {
         Row: {
           course_id: string | null
@@ -1816,6 +2004,7 @@ export type Database = {
           first_name: string | null
           full_name: string | null
           hub_onboarded_at: string | null
+          hub_role_id: string | null
           id: string
           is_independent: boolean
           job_title: string | null
@@ -1835,6 +2024,7 @@ export type Database = {
           first_name?: string | null
           full_name?: string | null
           hub_onboarded_at?: string | null
+          hub_role_id?: string | null
           id: string
           is_independent?: boolean
           job_title?: string | null
@@ -1854,6 +2044,7 @@ export type Database = {
           first_name?: string | null
           full_name?: string | null
           hub_onboarded_at?: string | null
+          hub_role_id?: string | null
           id?: string
           is_independent?: boolean
           job_title?: string | null
@@ -1864,7 +2055,15 @@ export type Database = {
           role?: Database["public"]["Enums"]["app_role"]
           updated_at?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "profiles_hub_role_id_fkey"
+            columns: ["hub_role_id"]
+            isOneToOne: false
+            referencedRelation: "hub_roles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       quiz_attempts: {
         Row: {
@@ -2632,6 +2831,8 @@ export type Database = {
       }
       assert_staff: { Args: never; Returns: undefined }
       can_access_course: { Args: { p_course: string }; Returns: boolean }
+      can_view_people: { Args: never; Returns: boolean }
+      can_view_progress: { Args: never; Returns: boolean }
       claim_hub_campaign_sync: { Args: { p_id: string }; Returns: number }
       claim_hub_crm_lead: {
         Args: { p_payload: Json; p_user: string }
@@ -2712,6 +2913,14 @@ export type Database = {
       gen_join_code: { Args: never; Returns: string }
       get_quiz: { Args: { p_lesson: string }; Returns: Json }
       get_shared_trip: { Args: { p_token: string }; Returns: Json }
+      has_any_permission: {
+        Args: { p_actions: string[]; p_module: string }
+        Returns: boolean
+      }
+      has_permission: {
+        Args: { p_action: string; p_module: string }
+        Returns: boolean
+      }
       hub_rate_allow: {
         Args: {
           p_bucket: string

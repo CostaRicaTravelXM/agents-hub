@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getViewer, isStaff } from "@/lib/auth";
+import { can, getViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 
 function csv(rows: Record<string, unknown>[]): string {
@@ -17,7 +17,7 @@ function csv(rows: Record<string, unknown>[]): string {
 /** Staff CSV exports for reporting outside the Hub. */
 export async function GET(request: NextRequest) {
   const viewer = await getViewer();
-  if (!viewer || !isStaff(viewer.profile)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  if (!can(viewer, "overview", "read") && !can(viewer, "agents", "read")) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const type = request.nextUrl.searchParams.get("type");
   const supabase = await createClient();
 

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Award } from "lucide-react";
-import { isAdmin, requireStaff, ROLE_LABEL } from "@/lib/auth";
+import { can, isAdmin, requirePermission } from "@/lib/auth";
+import { listRoles, profileRoleValue, roleLabel, roleOptions } from "@/lib/roles";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
 import { AdminHeader, Kpi, Panel, Table, Td, Th } from "@/components/admin/ui";
 import { RoleSelect } from "@/components/admin/role-select";
@@ -26,7 +27,7 @@ const EVENT_LABEL: Record<string, string> = {
 };
 
 export default async function AgentPage({ params }: PageProps<"/admin/agents/[id]">) {
-  const viewer = await requireStaff();
+  const viewer = await requirePermission("agents");
   const { id } = await params;
   const supabase = await createClient();
   const [{ data: person }, { data: summary }, { data: enrollments }, { data: certs }, { data: groups }, { data: events }, { data: crm }] = await Promise.all([
@@ -51,7 +52,11 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
 
   // Admins see whether the owner has opened the account; an invited or unconfirmed one can be sent the link again.
   const admin = isAdmin(viewer.profile);
-  const auth = admin ? (await createServiceClient().auth.admin.getUserById(person.id)).data.user : null;
+  const roles = await listRoles();
+  const names = new Map(roles.filter((r) => !r.systemKey).map((r) => [r.id, r.name]));
+  // Whoever can invite sees whether the account was opened, and can send an agent's link again.
+  const canInvite = can(viewer, "agents", "create") && (admin || person.role === "agent");
+  const auth = canInvite ? (await createServiceClient().auth.admin.getUserById(person.id)).data.user : null;
   const unopened = auth && !auth.email_confirmed_at ? { invited: auth.user_metadata?.staff_invite === true || auth.user_metadata?.team_invite === true, at: auth.confirmation_sent_at ?? auth.created_at } : null;
 
   const crmStatus = crm?.sent_at
@@ -62,7 +67,7 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
 
   return (
     <>
-      <AdminHeader back={{ href: "/admin/agents", label: "Agents" }} title={person.full_name ?? person.email} description={ROLE_LABEL[person.role]} />
+      <AdminHeader back={{ href: "/admin/agents", label: "Agents" }} title={person.full_name ?? person.email} description={roleLabel(person, names)} />
 
       <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
         <div className="space-y-6">
@@ -101,7 +106,7 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
             ) : null}
             {admin ? (
               <div className="mt-5 border-t border-line pt-5">
-                <RoleSelect userId={person.id} role={person.role} />
+                <RoleSelect userId={person.id} role={profileRoleValue(person)} roles={roleOptions(roles, { includeAgent: true })} />
               </div>
             ) : null}
           </Panel>

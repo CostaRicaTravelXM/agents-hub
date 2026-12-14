@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Download } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { adminHome, can, requireStaff } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader, Kpi, Panel, Table, Td, Th } from "@/components/admin/ui";
 import { BarList, WeekBars } from "@/components/learning/week-bars";
 import { Button } from "@/components/ui/button";
-import { Badge, ProgressBar } from "@/components/ui/surface";
+import { Badge, EmptyState, ProgressBar } from "@/components/ui/surface";
 import { cn, formatCompactDuration, formatDate, formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Overview" };
@@ -51,7 +52,18 @@ const RANGES = [
 ];
 
 export default async function AdminOverview({ searchParams }: PageProps<"/admin">) {
-  await requireStaff();
+  const viewer = await requireStaff();
+  // A role without the overview starts on the first area it can open.
+  if (!can(viewer, "overview", "read")) {
+    const home = adminHome(viewer);
+    if (home !== "/admin") redirect(home);
+    return (
+      <EmptyState
+        title="Nothing to manage yet"
+        body={`Your role (${viewer.roleName}) has no access to any area of Admin. Ask an admin to change what it can do.`}
+      />
+    );
+  }
   const sp = await searchParams;
   const range = RANGES.some((r) => r.id === sp.range) ? String(sp.range) : "30";
   const to = new Date();

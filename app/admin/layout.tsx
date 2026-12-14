@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { requireStaff, isAdmin, ROLE_LABEL } from "@/lib/auth";
+import { requireStaff, isAdmin } from "@/lib/auth";
+import { PermissionsProvider } from "@/components/admin/permissions";
 import { LogoBadge, Wordmark } from "@/components/brand";
 import { AdminMobileNav, AdminSidebarNav } from "@/components/admin/admin-nav";
 import { UserMenu } from "@/components/shell/user-menu";
@@ -18,23 +19,27 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           <Wordmark />
         </Link>
         <div className="mb-6 px-2">
-          <Badge tone="inverse">{ROLE_LABEL[viewer.profile.role]}</Badge>
+          <Badge tone="inverse">{viewer.roleName}</Badge>
         </div>
-        <AdminSidebarNav isAdmin={admin} />
-        <div className="mt-auto border-t border-line pt-4">
+        <div className="-mx-2 min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+          <AdminSidebarNav isAdmin={admin} permissions={viewer.permissions} />
+        </div>
+        <div className="border-t border-line pt-4">
           <UserMenu name={viewer.profile.full_name} email={viewer.email} avatarUrl={viewer.profile.avatar_url} showAdmin={false} />
         </div>
       </aside>
       <div className="min-w-0">
         <header className="xm-glass-header sticky top-0 z-40 flex h-16 items-center justify-between border-b border-line px-4 lg:hidden">
           <div className="flex items-center gap-2">
-            <AdminMobileNav isAdmin={admin} />
+            <AdminMobileNav isAdmin={admin} permissions={viewer.permissions} />
             <Wordmark />
           </div>
           <Badge tone="inverse">Admin</Badge>
         </header>
         <main id="main" className="px-4 pt-6 pb-20 md:px-8 md:pt-10 xl:px-12">
-          <div className="mx-auto max-w-[1280px]">{children}</div>
+          <div className="mx-auto max-w-[1280px]">
+            <PermissionsProvider permissions={viewer.permissions}>{children}</PermissionsProvider>
+          </div>
         </main>
       </div>
     </div>

@@ -8,8 +8,15 @@ import { Field, Input, Switch } from "@/components/ui/form";
 import { Confirm, Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { Badge } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
+import { useCan } from "@/components/admin/permissions";
 
-type Category = { id: string; name: string; description: string | null; is_destination: boolean; courses: number };
+type Category = {
+  id: string;
+  name: string;
+  description: string | null;
+  is_destination: boolean;
+  courses: number;
+};
 
 function CategoryForm({ category, onDone }: { category?: Category; onDone: () => void }) {
   const [name, setName] = useState(category?.name ?? "");
@@ -22,7 +29,11 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await saveCategory(category?.id ?? null, { name, description, is_destination: isDestination });
+          const r = await saveCategory(category?.id ?? null, {
+            name,
+            description,
+            is_destination: isDestination,
+          });
           if (!r.ok) return void notify.error("Not saved", { description: r.error });
           notify.success(category ? "Category saved" : "Category added");
           onDone();
@@ -52,9 +63,12 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
 export function CategoriesEditor({ categories }: { categories: Category[] }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const canCreate = useCan("create");
+  const canEdit = useCan("update");
+  const canDelete = useCan("delete");
   return (
     <div>
-      <div className="mb-5">
+      <div className={canCreate ? "mb-5" : "hidden"}>
         <Dialog open={adding} onOpenChange={setAdding}>
           <DialogTrigger asChild>
             <Button>
@@ -80,29 +94,33 @@ export function CategoriesEditor({ categories }: { categories: Category[] }) {
                 <Badge tone="neutral">{c.courses} courses</Badge>
               </div>
             </div>
-            <Dialog open={editing === c.id} onOpenChange={(o) => setEditing(o ? c.id : null)}>
-              <DialogTrigger aria-label={`Edit ${c.name}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink">
-                <Pencil aria-hidden className="size-4 stroke-[2]" />
-              </DialogTrigger>
-              <DialogContent title={`Edit ${c.name}`} side="sheet">
-                <CategoryForm category={c} onDone={() => setEditing(null)} />
-              </DialogContent>
-            </Dialog>
-            <Confirm
-              trigger={
-                <button type="button" aria-label={`Delete ${c.name}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
-                  <Trash2 aria-hidden className="size-4 stroke-[2]" />
-                </button>
-              }
-              title={`Delete “${c.name}”?`}
-              body={c.courses ? `${c.courses} courses will have no category.` : "No courses use it."}
-              confirmLabel="Delete"
-              destructive
-              onConfirm={async () => {
-                const r = await deleteCategory(c.id);
-                if (!r.ok) notify.error("Not deleted", { description: r.error });
-              }}
-            />
+            {canEdit ? (
+              <Dialog open={editing === c.id} onOpenChange={(o) => setEditing(o ? c.id : null)}>
+                <DialogTrigger aria-label={`Edit ${c.name}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink">
+                  <Pencil aria-hidden className="size-4 stroke-[2]" />
+                </DialogTrigger>
+                <DialogContent title={`Edit ${c.name}`} side="sheet">
+                  <CategoryForm category={c} onDone={() => setEditing(null)} />
+                </DialogContent>
+              </Dialog>
+            ) : null}
+            {canDelete ? (
+              <Confirm
+                trigger={
+                  <button type="button" aria-label={`Delete ${c.name}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
+                    <Trash2 aria-hidden className="size-4 stroke-[2]" />
+                  </button>
+                }
+                title={`Delete “${c.name}”?`}
+                body={c.courses ? `${c.courses} courses will have no category.` : "No courses use it."}
+                confirmLabel="Delete"
+                destructive
+                onConfirm={async () => {
+                  const r = await deleteCategory(c.id);
+                  if (!r.ok) notify.error("Not deleted", { description: r.error });
+                }}
+              />
+            ) : null}
           </li>
         ))}
       </ul>

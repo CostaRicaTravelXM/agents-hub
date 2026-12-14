@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { Can } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { mediaUrl } from "@/lib/media";
 import { LEVEL_LABEL } from "@/lib/course";
@@ -16,7 +17,7 @@ export const metadata: Metadata = { title: "Courses" };
 const statusTone = { published: "success", draft: "warning", archived: "muted" } as const;
 
 export default async function AdminCourses() {
-  await requireStaff();
+  await requirePermission("courses");
   const supabase = await createClient();
   const { data: courses } = await supabase
     .from("courses")
@@ -29,11 +30,13 @@ export default async function AdminCourses() {
         title="Courses"
         description="Create learning paths, organise modules and lessons, and decide who can see each course."
         actions={
-          <Button asChild>
-            <Link href="/admin/courses/new">
-              <Plus aria-hidden /> New course
-            </Link>
-          </Button>
+          <Can action="create">
+            <Button asChild>
+              <Link href="/admin/courses/new">
+                <Plus aria-hidden /> New course
+              </Link>
+            </Button>
+          </Can>
         }
       />
       {courses?.length ? (
@@ -87,9 +90,11 @@ export default async function AdminCourses() {
           title="No courses yet"
           body="Start with a course, then add modules and lessons."
           action={
-            <Button asChild>
-              <Link href="/admin/courses/new">Create the first course</Link>
-            </Button>
+            <Can action="create">
+              <Button asChild>
+                <Link href="/admin/courses/new">Create the first course</Link>
+              </Button>
+            </Can>
           }
         />
       )}

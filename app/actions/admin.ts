@@ -4,11 +4,13 @@ import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
 import { z } from "zod";
 import { toEmbedUrl } from "@/lib/hub/video-embed";
-import { adminClient, fail, nullableText, staffClient, uuid, type Result } from "@/lib/actions";
+import { adminClient, fail, nullableText, permClient, staffClient, uuid, type Result } from "@/lib/actions";
+import { can, isAdmin } from "@/lib/auth";
+import { resolveRole } from "@/lib/roles";
 import { deleteObject } from "@/lib/storage";
 import { slugify } from "@/lib/utils";
 import { allow, appOrigin } from "@/lib/campaigns/claims";
-import { hubAccount, inviteAdvisor, inviteTeamMember, TEAM_ROLE_LABEL, type StaffInviteResult, type TeamRole } from "@/lib/hub/invite";
+import { hubAccount, inviteAdvisor, inviteTeamMember, type StaffInviteResult, type TeamRole } from "@/lib/hub/invite";
 import { createServiceClient } from "@/lib/supabase/server";
 import { findAdvisor } from "@/lib/zoho/client";
 import type { Json } from "@/lib/database.types";
@@ -37,7 +39,7 @@ const courseSchema = z.object({
 export async function createCourse(input: z.input<typeof courseSchema>): Promise<Result> {
   let id: string;
   try {
-    const { supabase, viewer } = await staffClient();
+    const { supabase, viewer } = await permClient("courses", "create");
     const v = courseSchema.parse(input);
     const { data, error } = await supabase
       .from("courses")
@@ -54,7 +56,7 @@ export async function createCourse(input: z.input<typeof courseSchema>): Promise
 
 export async function updateCourse(id: string, input: z.input<typeof courseSchema>): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "update");
     const v = courseSchema.parse(input);
     const { data: before } = await supabase.from("courses").select("cover_key").eq("id", id).single();
     const { error } = await supabase
@@ -78,7 +80,7 @@ const accessSchema = z.object({
 
 export async function setCourseAccess(id: string, input: z.input<typeof accessSchema>): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "update");
     const v = accessSchema.parse(input);
     if (v.visibility === "groups" && v.status === "published" && v.groupIds.length === 0) {
       return { ok: false, error: "Choose at least one group, or make the course public." };
@@ -99,7 +101,7 @@ export async function setCourseAccess(id: string, input: z.input<typeof accessSc
 
 export async function deleteCourse(id: string): Promise<Result> {
   try {
-    const { supabase } = await adminClient();
+    const { supabase } = await permClient("courses", "delete");
     const { error } = await supabase.from("courses").delete().eq("id", uuid.parse(id));
     if (error) throw error;
   } catch (e) {
@@ -111,7 +113,7 @@ export async function deleteCourse(id: string): Promise<Result> {
 /* ================================================================ modules */
 export async function createModule(courseId: string, title: string): Promise<Result<{ id: string }>> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const t = z.string().trim().min(2, "Name the module").max(140).parse(title);
     const { data: last } = await supabase
       .from("modules")
@@ -138,7 +140,7 @@ export async function updateModule(
   input: { title: string; description?: string | null; requiredModuleIds: string[] },
 ): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const v = z
       .object({ title: z.string().trim().min(2).max(140), description: nullableText(1000), requiredModuleIds: z.array(uuid) })
       .parse(input);
@@ -160,7 +162,7 @@ export async function updateModule(
 
 export async function deleteModule(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const { error } = await supabase.from("modules").delete().eq("id", uuid.parse(id));
     if (error) throw error;
     refresh();
@@ -170,12 +172,23 @@ export async function deleteModule(id: string): Promise<Result> {
   }
 }
 
+const REORDER_AREA = {
+  modules: "courses",
+  lessons: "courses",
+  resources: "courses",
+  categories: "categories",
+  hub_fam_trips: "fam_trips",
+  hub_offers: "offers",
+  hub_books: "books",
+  hub_links: "links",
+} as const;
+
 export async function reorder(
   table: "modules" | "lessons" | "resources" | "categories" | "hub_fam_trips" | "hub_offers" | "hub_books" | "hub_links",
   ids: string[],
 ): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient(REORDER_AREA[table], "create", "update");
     const list = z.array(uuid).max(500).parse(ids);
     await Promise.all(list.map((id, i) => supabase.from(table).update({ sort_order: i }).eq("id", id)));
     refresh();
@@ -191,7 +204,7 @@ const lessonTypes = z.enum(["video", "pdf", "document", "link", "reading", "quiz
 export async function createLesson(moduleId: string, type: string, title: string): Promise<Result> {
   let id: string;
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const t = lessonTypes.parse(type);
     const name = z.string().trim().min(2, "Name the lesson").max(160).parse(title);
     const { data: last } = await supabase
@@ -247,7 +260,7 @@ const lessonSchema = z.object({
 
 export async function updateLesson(id: string, input: z.input<typeof lessonSchema>): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const v = lessonSchema.parse(input);
     const { data: before } = await supabase.from("lessons").select("type, video_key, poster_key, file_key").eq("id", id).single();
     // A video lesson can point to Google Drive or Wistia: keep the address that plays inside a page.
@@ -271,7 +284,7 @@ export async function updateLesson(id: string, input: z.input<typeof lessonSchem
 
 export async function deleteLesson(id: string, courseId: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const { data: l } = await supabase.from("lessons").select("video_key, poster_key, file_key").eq("id", id).single();
     const { error } = await supabase.from("lessons").delete().eq("id", uuid.parse(id));
     if (error) throw error;
@@ -303,7 +316,7 @@ const quizSchema = z.object({
 
 export async function saveQuiz(lessonId: string, input: z.input<typeof quizSchema>): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const v = quizSchema.parse(input);
     for (const [i, q] of v.questions.entries()) {
       if (q.type !== "multiple" && q.correct.length !== 1) return { ok: false, error: `Question ${i + 1} needs exactly one correct answer.` };
@@ -347,7 +360,7 @@ const resourceSchema = z.object({
 
 export async function addResource(courseId: string, input: z.input<typeof resourceSchema>): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const v = resourceSchema.parse(input);
     if (!v.file_key && !v.external_url) return { ok: false, error: "Upload a file or add a link." };
     const { data: last } = await supabase.from("resources").select("sort_order").eq("course_id", courseId).order("sort_order", { ascending: false }).limit(1).maybeSingle();
@@ -362,7 +375,7 @@ export async function addResource(courseId: string, input: z.input<typeof resour
 
 export async function deleteResource(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("courses", "create", "update");
     const { data } = await supabase.from("resources").select("file_key").eq("id", id).single();
     const { error } = await supabase.from("resources").delete().eq("id", uuid.parse(id));
     if (error) throw error;
@@ -383,7 +396,7 @@ const categorySchema = z.object({
 
 export async function saveCategory(id: string | null, input: z.input<typeof categorySchema>): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("categories", id ? "update" : "create");
     const v = categorySchema.parse(input);
     const res = id
       ? await supabase.from("categories").update({ ...v }).eq("id", id)
@@ -398,7 +411,7 @@ export async function saveCategory(id: string | null, input: z.input<typeof cate
 
 export async function deleteCategory(id: string): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    const { supabase } = await permClient("categories", "delete");
     const { error } = await supabase.from("categories").delete().eq("id", uuid.parse(id));
     if (error) throw error;
     refresh();
@@ -424,7 +437,7 @@ const groupSchema = z.object({
 export async function createGroup(input: z.input<typeof groupSchema>): Promise<Result> {
   let id: string;
   try {
-    const { supabase, viewer } = await adminClient();
+    const { supabase, viewer } = await permClient("groups", "create");
     const v = groupSchema.parse(input);
     const { data, error } = await supabase
       .from("groups")
@@ -441,7 +454,7 @@ export async function createGroup(input: z.input<typeof groupSchema>): Promise<R
 
 export async function updateGroup(id: string, input: z.input<typeof groupSchema>): Promise<Result> {
   try {
-    const { supabase } = await adminClient();
+    const { supabase } = await permClient("groups", "update");
     const v = groupSchema.parse(input);
     const { error } = await supabase.from("groups").update(v).eq("id", uuid.parse(id));
     if (error) throw error;
@@ -454,7 +467,7 @@ export async function updateGroup(id: string, input: z.input<typeof groupSchema>
 
 export async function regenerateJoinCode(id: string): Promise<Result<{ code: string }>> {
   try {
-    const { supabase } = await adminClient();
+    const { supabase } = await permClient("groups", "update");
     const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
     const code = Array.from(crypto.getRandomValues(new Uint32Array(8)), (n) => alphabet[n % alphabet.length]).join("");
     const { error } = await supabase.from("groups").update({ join_code: code }).eq("id", uuid.parse(id));
@@ -468,7 +481,7 @@ export async function regenerateJoinCode(id: string): Promise<Result<{ code: str
 
 export async function deleteGroup(id: string): Promise<Result> {
   try {
-    const { supabase } = await adminClient();
+    const { supabase } = await permClient("groups", "delete");
     const { error } = await supabase.from("groups").delete().eq("id", uuid.parse(id));
     if (error) throw error;
   } catch (e) {
@@ -479,7 +492,7 @@ export async function deleteGroup(id: string): Promise<Result> {
 
 export async function addGroupMembers(groupId: string, emailsRaw: string): Promise<Result<{ added: number; missing: string[] }>> {
   try {
-    const { supabase, viewer } = await adminClient();
+    const { supabase, viewer } = await permClient("groups", "create", "update");
     const emails = [...new Set(emailsRaw.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
     if (!emails.length) return { ok: false, error: "Enter at least one email address." };
     if (emails.length > 500) return { ok: false, error: "Add up to 500 people at a time." };
@@ -504,7 +517,7 @@ export async function addGroupMembers(groupId: string, emailsRaw: string): Promi
 
 export async function removeGroupMember(groupId: string, userId: string): Promise<Result> {
   try {
-    const { supabase } = await adminClient();
+    const { supabase } = await permClient("groups", "create", "update");
     const { error } = await supabase.from("group_members").delete().eq("group_id", groupId).eq("user_id", userId);
     if (error) throw error;
     refresh();
@@ -516,7 +529,9 @@ export async function removeGroupMember(groupId: string, userId: string): Promis
 
 export async function setGroupCourses(groupId: string, courseIds: string[]): Promise<Result> {
   try {
-    const { supabase } = await staffClient();
+    // Which courses a group opens belongs to both: editing either one is enough.
+    const { supabase, viewer } = await staffClient();
+    if (!can(viewer, "groups", "update") && !can(viewer, "courses", "update")) return { ok: false, error: "Your role does not allow this." };
     const ids = z.array(uuid).parse(courseIds);
     await supabase.from("course_groups").delete().eq("group_id", groupId);
     if (ids.length) {
@@ -531,12 +546,14 @@ export async function setGroupCourses(groupId: string, courseIds: string[]): Pro
 }
 
 /* ================================================================ people */
+/** Admins only. `role` is a built-in key (agent, content_manager, admin) or the id of a custom role. */
 export async function setUserRole(userId: string, role: string): Promise<Result> {
   try {
     const { supabase, viewer } = await adminClient();
-    const r = z.enum(["agent", "content_manager", "admin"]).parse(role);
-    if (userId === viewer.id && r !== "admin") return { ok: false, error: "You cannot remove your own admin access." };
-    const { error } = await supabase.from("profiles").update({ role: r }).eq("id", uuid.parse(userId));
+    const r = await resolveRole(z.string().max(40).parse(role));
+    if (!r) return { ok: false, error: "That role no longer exists. Reload the page and choose again." };
+    if (userId === viewer.id && r.role !== "admin") return { ok: false, error: "You cannot remove your own admin access." };
+    const { error } = await supabase.from("profiles").update({ role: r.role, hub_role_id: r.hubRoleId }).eq("id", uuid.parse(userId));
     if (error) throw error;
     refresh();
     return { ok: true };
@@ -564,7 +581,7 @@ export type InviteLookup =
 /** Before inviting: is this person in the Hub already, and what does Zoho know about them? */
 export async function lookupAgentForInvite(emailRaw: string): Promise<Result<InviteLookup>> {
   try {
-    await adminClient();
+    await permClient("agents", "create");
     const email = inviteEmail.parse(emailRaw);
     const account = await hubAccount(email);
     if (account) {
@@ -619,7 +636,7 @@ const inviteSchema = z
 /** Creates the advisor's Hub account and emails them the invitation from the TravelXM team. */
 export async function inviteAgent(input: z.input<typeof inviteSchema>): Promise<Result<{ agentId: string | null }>> {
   try {
-    await adminClient();
+    await permClient("agents", "create");
     const v = inviteSchema.parse(input);
     // Three an hour per address: enough to fix a typo and resend, never a stream of mail to one inbox.
     if (!(await allow("staff-invite-email", v.email, 3, 60 * 60))) {
@@ -649,13 +666,15 @@ function inviteError(sent: Extract<StaffInviteResult, { ok: false }>, memberMess
  */
 export async function resendAgentInvite(userId: string): Promise<Result> {
   try {
-    const { viewer } = await adminClient();
+    const { viewer } = await permClient("agents", "create");
     const { data: p, error } = await createServiceClient()
       .from("profiles")
-      .select("email, first_name, last_name, company, is_independent, role")
+      .select("email, first_name, last_name, company, is_independent, role, hub_role_id")
       .eq("id", uuid.parse(userId))
       .single();
     if (error || !p) return { ok: false, error: "This account no longer exists." };
+    if (p.role !== "agent" && !isAdmin(viewer.profile)) return { ok: false, error: "Only admins can resend a team invitation." };
+    const held = p.hub_role_id ? await resolveRole(p.hub_role_id) : null;
     const bucket = p.role === "agent" ? "staff-invite-email" : "team-invite-email";
     if (!(await allow(bucket, p.email, 3, 60 * 60))) {
       return { ok: false, error: "This address has had three invitations in the last hour. Try again later." };
@@ -664,7 +683,7 @@ export async function resendAgentInvite(userId: string): Promise<Result> {
     const sent =
       p.role === "agent"
         ? await inviteAdvisor(p.email, { firstName: p.first_name, lastName: p.last_name, company: p.company, isIndependent: p.is_independent }, origin)
-        : await inviteTeamMember(p.email, { firstName: p.first_name ?? "", lastName: p.last_name ?? "" }, p.role, viewer.profile.full_name, origin);
+        : await inviteTeamMember(p.email, { firstName: p.first_name ?? "", lastName: p.last_name ?? "" }, p.role, viewer.profile.full_name, origin, held?.hubRoleId ? { id: held.hubRoleId, name: held.label } : null);
     if (!sent.ok) return { ok: false, error: inviteError(sent, "They have opened their account already. They can sign in with their email.") };
     refresh();
     return { ok: true };
@@ -674,10 +693,8 @@ export async function resendAgentInvite(userId: string): Promise<Result> {
 }
 
 /* ================================================================ team */
-const teamRole = z.enum(["content_manager", "admin"], { message: "Choose Content manager or Admin." });
-
 export type TeamLookup =
-  | { status: "member"; userId: string; name: string | null; role: "agent" | TeamRole }
+  | { status: "member"; userId: string; name: string | null; /** Picker value: built-in key or custom role id. */ role: string; roleLabel: string }
   | { status: "pending" | "new"; userId?: string; firstName: string; lastName: string };
 
 /** Before adding a team member: does this address have a Hub account already, and with which role? */
@@ -687,8 +704,12 @@ export async function lookupTeamMember(emailRaw: string): Promise<Result<TeamLoo
     const email = inviteEmail.parse(emailRaw);
     const account = await hubAccount(email);
     if (!account) return { ok: true, data: { status: "new", firstName: "", lastName: "" } };
-    const { data: p } = await createServiceClient().from("profiles").select("full_name, first_name, last_name, role").eq("id", account.id).single();
-    if (account.confirmed) return { ok: true, data: { status: "member", userId: account.id, name: p?.full_name ?? null, role: p?.role ?? "agent" } };
+    const { data: p } = await createServiceClient().from("profiles").select("full_name, first_name, last_name, role, hub_role_id").eq("id", account.id).single();
+    if (account.confirmed) {
+      const value = p?.hub_role_id ?? p?.role ?? "agent";
+      const held = await resolveRole(value);
+      return { ok: true, data: { status: "member", userId: account.id, name: p?.full_name ?? null, role: value, roleLabel: held?.label ?? "Travel agent" } };
+    }
     return { ok: true, data: { status: "pending", userId: account.id, firstName: p?.first_name ?? "", lastName: p?.last_name ?? "" } };
   } catch (e) {
     return fail(e);
@@ -699,22 +720,32 @@ const teamSchema = z.object({
   email: inviteEmail,
   first_name: z.string().trim().min(1, "Enter their first name.").max(80),
   last_name: z.string().trim().min(1, "Enter their last name.").max(80),
-  role: teamRole,
+  role: z.string().max(40),
 });
 
-/** Creates a content manager or admin account and emails them a sign-in link from the TravelXM team. */
+/** Creates a team account with the chosen role (built-in or custom) and emails a sign-in link from the TravelXM team. */
 export async function addTeamMember(input: z.input<typeof teamSchema>): Promise<Result<{ userId: string | null }>> {
   try {
     const { viewer } = await adminClient();
     const v = teamSchema.parse(input);
+    const r = await resolveRole(v.role);
+    if (!r || r.role === "agent") return { ok: false, error: "Choose a role for this person." };
+    const teamRole: TeamRole = r.role;
     if (!(await allow("team-invite-email", v.email, 3, 60 * 60))) {
       return { ok: false, error: "This address has had three invitations in the last hour. Try again later." };
     }
-    const sent = await inviteTeamMember(v.email, { firstName: v.first_name, lastName: v.last_name }, v.role, viewer.profile.full_name, await appOrigin());
+    const sent = await inviteTeamMember(
+      v.email,
+      { firstName: v.first_name, lastName: v.last_name },
+      teamRole,
+      viewer.profile.full_name,
+      await appOrigin(),
+      r.hubRoleId ? { id: r.hubRoleId, name: r.label } : null,
+    );
     if (!sent.ok) {
       return {
         ok: false,
-        error: inviteError(sent, `This address already has a Hub account. Give it ${TEAM_ROLE_LABEL[v.role]} access instead.`),
+        error: inviteError(sent, `This address already has a Hub account. Give it ${r.label} access instead.`),
       };
     }
     refresh();

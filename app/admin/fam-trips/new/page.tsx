@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader } from "@/components/admin/ui";
 import { FamTripForm } from "@/components/admin/fam-trip-form";
@@ -7,7 +7,7 @@ import { FamTripForm } from "@/components/admin/fam-trip-form";
 export const metadata: Metadata = { title: "New FAM trip" };
 
 export default async function NewFamTripsPage() {
-  await requireStaff();
+  await requirePermission("fam_trips", "create");
   const supabase = await createClient();
   const { data: groups } = await supabase.from("groups").select("id, name, group_members(user_id)").order("name");
   return (

@@ -17,7 +17,8 @@
     "storage:start": "docker compose -f docker-compose.dev.yml up -d",
     "storage:setup": "node --env-file=.env.local scripts/setup-storage.mts",
     "seed": "node --env-file=.env.local scripts/seed.mts",
-    "photos:move": "node --env-file=.env.local scripts/move-public-photos.mts"
+    "photos:move": "node --env-file=.env.local scripts/move-public-photos.mts",
+    "tools:pdfjs": "node scripts/copy-pdfjs-assets.mts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1139.0",
@@ -35,11 +36,15 @@
     "@tiptap/react": "^3.33.0",
     "@tiptap/starter-kit": "^3.33.0",
     "clsx": "^2.1.1",
+    "fflate": "^0.8.4",
     "fontkit": "^2.0.4",
     "happy-dom": "^21.0.4",
     "lucide-react": "^1.48.0",
     "next": "16.4.5",
+    "nodemailer": "^10.6.6",
+    "pdf-lib": "^1.17.1",
     "pdf-to-img": "^7.0.2",
+    "pdfjs-dist": "~6.4.299",
     "qrcode": "^1.5.4",
     "radix-ui": "^1.6.7",
     "react": "19.2.8",
@@ -54,6 +59,7 @@
     "@playwright/test": "^1.63.0",
     "@tailwindcss/postcss": "^4",
     "@types/node": "^24.13.6",
+    "@types/nodemailer": "^8.0.2",
     "@types/qrcode": "^1.5.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",

@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader } from "@/components/admin/ui";
 import { FamTripForm } from "@/components/admin/fam-trip-form";
@@ -14,7 +15,7 @@ export const metadata: Metadata = { title: "Edit trip" };
 const tone = { published: "success", draft: "warning", archived: "muted" } as const;
 
 export default async function EditFamTripsPage({ params }: PageProps<"/admin/fam-trips/[id]">) {
-  await requireStaff();
+  await requirePermission("fam_trips");
   const { id } = await params;
   const supabase = await createClient();
   const [{ data: item }, { data: groups }, { data: picked }] = await Promise.all([
@@ -44,11 +45,13 @@ export default async function EditFamTripsPage({ params }: PageProps<"/admin/fam
         }
       />
       <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
-        <FamTripForm
-          item={item}
-          groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members.length }))}
-          groupIds={(picked ?? []).map((p) => p.group_id)}
-        />
+        <ViewOnly>
+          <FamTripForm
+            item={item}
+            groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members.length }))}
+            groupIds={(picked ?? []).map((p) => p.group_id)}
+          />
+        </ViewOnly>
       </div>
     </>
   );

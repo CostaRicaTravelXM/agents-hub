@@ -8,10 +8,14 @@ import { Field, Input, NativeSelect } from "@/components/ui/form";
 import { Confirm, Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { Badge } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
+import { useCan } from "@/components/admin/permissions";
 import type { Tables } from "@/lib/database.types";
 
 type HubLink = Tables<"hub_links">;
-const GROUP_LABEL: Record<string, string> = { marketing: "Marketing Assets", home: "Home" };
+const GROUP_LABEL: Record<string, string> = {
+  marketing: "Marketing Assets",
+  home: "Home",
+};
 
 function LinkForm({ link, onDone }: { link?: HubLink; onDone: () => void }) {
   const [group, setGroup] = useState<"marketing" | "home">((link?.group_key as "marketing" | "home") ?? "marketing");
@@ -25,7 +29,12 @@ function LinkForm({ link, onDone }: { link?: HubLink; onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await saveLink(link?.id ?? null, { group_key: group, title, description, url });
+          const r = await saveLink(link?.id ?? null, {
+            group_key: group,
+            title,
+            description,
+            url,
+          });
           if (!r.ok) return void notify.error("Not saved", { description: r.error });
           notify.success(link ? "Link saved" : "Link added");
           onDone();
@@ -57,9 +66,12 @@ function LinkForm({ link, onDone }: { link?: HubLink; onDone: () => void }) {
 export function LinksEditor({ links }: { links: HubLink[] }) {
   const [adding, setAdding] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const canCreate = useCan("create");
+  const canEdit = useCan("update");
+  const canDelete = useCan("delete");
   return (
     <div>
-      <div className="mb-5">
+      <div className={canCreate ? "mb-5" : "hidden"}>
         <Dialog open={adding} onOpenChange={setAdding}>
           <DialogTrigger asChild>
             <Button>
@@ -87,29 +99,33 @@ export function LinksEditor({ links }: { links: HubLink[] }) {
                 <Badge tone="neutral">{GROUP_LABEL[l.group_key] ?? l.group_key}</Badge>
               </div>
             </div>
-            <Dialog open={editing === l.id} onOpenChange={(o) => setEditing(o ? l.id : null)}>
-              <DialogTrigger aria-label={`Edit ${l.title}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink">
-                <Pencil aria-hidden className="size-4 stroke-[2]" />
-              </DialogTrigger>
-              <DialogContent title={`Edit ${l.title}`} side="sheet">
-                <LinkForm link={l} onDone={() => setEditing(null)} />
-              </DialogContent>
-            </Dialog>
-            <Confirm
-              trigger={
-                <button type="button" aria-label={`Delete ${l.title}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
-                  <Trash2 aria-hidden className="size-4 stroke-[2]" />
-                </button>
-              }
-              title={`Delete “${l.title}”?`}
-              body="Agents will no longer see this link."
-              confirmLabel="Delete"
-              destructive
-              onConfirm={async () => {
-                const r = await deleteLink(l.id);
-                if (!r.ok) notify.error("Not deleted", { description: r.error });
-              }}
-            />
+            {canEdit ? (
+              <Dialog open={editing === l.id} onOpenChange={(o) => setEditing(o ? l.id : null)}>
+                <DialogTrigger aria-label={`Edit ${l.title}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink">
+                  <Pencil aria-hidden className="size-4 stroke-[2]" />
+                </DialogTrigger>
+                <DialogContent title={`Edit ${l.title}`} side="sheet">
+                  <LinkForm link={l} onDone={() => setEditing(null)} />
+                </DialogContent>
+              </Dialog>
+            ) : null}
+            {canDelete ? (
+              <Confirm
+                trigger={
+                  <button type="button" aria-label={`Delete ${l.title}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
+                    <Trash2 aria-hidden className="size-4 stroke-[2]" />
+                  </button>
+                }
+                title={`Delete “${l.title}”?`}
+                body="Agents will no longer see this link."
+                confirmLabel="Delete"
+                destructive
+                onConfirm={async () => {
+                  const r = await deleteLink(l.id);
+                  if (!r.ok) notify.error("Not deleted", { description: r.error });
+                }}
+              />
+            ) : null}
           </li>
         ))}
       </ul>

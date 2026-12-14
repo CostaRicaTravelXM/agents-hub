@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
 import { Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ import { Field, Input, NativeSelect } from "@/components/ui/form";
 import { Confirm } from "@/components/ui/overlay";
 import { notify } from "@/components/ui/toast";
 import { Uploader } from "@/components/admin/uploader";
+import { useCan } from "@/components/admin/permissions";
 import { mediaUrl } from "@/lib/media";
 import { slugify } from "@/lib/utils";
 
@@ -121,6 +122,9 @@ export function FormFooter({
   afterDelete?: string;
 }) {
   const router = useRouter();
+  // A new item needs Create, an existing one Edit; Delete is its own permission.
+  const canSave = useCan(usePathname().endsWith("/new") ? "create" : "update");
+  const canDelete = useCan("delete");
   return (
     <div className="space-y-4">
       {error ? (
@@ -129,10 +133,14 @@ export function FormFooter({
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" size="lg" loading={pending}>
-          {saveLabel}
-        </Button>
-        {onDelete ? (
+        {canSave ? (
+          <Button type="submit" size="lg" loading={pending}>
+            {saveLabel}
+          </Button>
+        ) : (
+          <p className="text-[15px] text-muted">Your role cannot save changes here.</p>
+        )}
+        {onDelete && canDelete ? (
           <Confirm
             trigger={
               <button type="button" className="inline-flex h-11 items-center gap-2 rounded-md px-3 font-ui text-[15px] font-semibold text-danger hover:bg-sunken">

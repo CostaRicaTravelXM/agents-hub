@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Download, Search } from "lucide-react";
-import { isAdmin, requireStaff, ROLE_LABEL } from "@/lib/auth";
+import { can, requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
 import { InviteAgent } from "@/components/admin/invite-agent";
@@ -18,7 +18,7 @@ const ROLES = [
 ];
 
 export default async function AgentsPage({ searchParams }: PageProps<"/admin/agents">) {
-  const viewer = await requireStaff();
+  const viewer = await requirePermission("agents");
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
   const role = ROLES.some((r) => r.id === sp.role) ? String(sp.role) : "agent";
@@ -45,7 +45,7 @@ export default async function AgentsPage({ searchParams }: PageProps<"/admin/age
                 <Download aria-hidden /> Export enrollments CSV
               </a>
             </Button>
-            {isAdmin(viewer.profile) ? <InviteAgent /> : null}
+            {can(viewer, "agents", "create") ? <InviteAgent /> : null}
           </>
         }
       />
@@ -103,7 +103,7 @@ export default async function AgentsPage({ searchParams }: PageProps<"/admin/age
                     {p.full_name ?? p.email}
                   </Link>
                   <p className="text-[13px] text-muted">{p.email}</p>
-                  {p.role !== "agent" && p.role ? <Badge tone="inverse" className="mt-1">{ROLE_LABEL[p.role]}</Badge> : null}
+                  {p.role !== "agent" && p.role ? <Badge tone="inverse" className="mt-1">{p.role === "admin" ? "Admin" : "Team"}</Badge> : null}
                 </Td>
                 <Td>
                   {p.company ?? "–"}

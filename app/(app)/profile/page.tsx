@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LogOut, Users } from "lucide-react";
-import { requireViewer, ROLE_LABEL } from "@/lib/auth";
+import { requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/actions/auth";
 import { Page, PageHeader } from "@/components/shell/app-shell";
@@ -43,7 +43,7 @@ export default async function ProfilePage() {
             {[p.is_independent ? "Independent agent" : p.company, p.country].filter(Boolean).join(", ")}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Badge tone={p.role === "agent" ? "neutral" : "inverse"} className={p.role === "agent" ? "bg-white" : undefined}>{ROLE_LABEL[p.role]}</Badge>
+            <Badge tone={p.role === "agent" ? "neutral" : "inverse"} className={p.role === "agent" ? "bg-white" : undefined}>{viewer.roleName}</Badge>
             <Badge tone="neutral" className="bg-white">Member since {formatDate(p.created_at, { month: "short", year: "numeric" })}</Badge>
           </div>
         </div>

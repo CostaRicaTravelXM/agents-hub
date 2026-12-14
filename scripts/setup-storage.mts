@@ -26,6 +26,9 @@ const s3 = new S3Client({
 
 const privateBucket = process.env.R2_PRIVATE_BUCKET ?? "academy-private";
 const publicBucket = process.env.R2_PUBLIC_BUCKET ?? "academy-public";
+// Admin → Tools → Email images. Only set up here on a local stand-in: in production the
+// bucket already exists with its own domain and CORS policy (docs/DEPLOY.md).
+const emailBucket = process.env.EMAIL_R2_ENDPOINT ? undefined : process.env.EMAIL_R2_BUCKET;
 const origins = (process.env.STORAGE_CORS_ORIGINS ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000")
   .split(",")
   .map((s) => s.trim())
@@ -44,6 +47,9 @@ async function ensureBucket(name: string) {
 async function main() {
   await ensureBucket(privateBucket);
   await ensureBucket(publicBucket);
+  const local = !endpoint.includes("r2.cloudflarestorage.com");
+  const publicBuckets = local && emailBucket ? [publicBucket, emailBucket] : [publicBucket];
+  if (publicBuckets.length > 1) await ensureBucket(emailBucket!);
 
   const cors = {
     CORSRules: [
@@ -56,7 +62,7 @@ async function main() {
       },
     ],
   };
-  for (const b of [privateBucket, publicBucket]) {
+  for (const b of [privateBucket, ...publicBuckets]) {
     try {
       await s3.send(new PutBucketCorsCommand({ Bucket: b, CORSConfiguration: cors }));
       console.log(`bucket ${b}: CORS set for ${origins.join(", ")}`);
@@ -65,20 +71,15 @@ async function main() {
     }
   }
 
-  if (!endpoint.includes("r2.cloudflarestorage.com")) {
-    const policy = {
-      Version: "2012-10-17",
-      Statement: [
-        {
-          Effect: "Allow",
-          Principal: { AWS: ["*"] },
-          Action: ["s3:GetObject"],
-          Resource: [`arn:aws:s3:::${publicBucket}/*`],
-        },
-      ],
-    };
-    await s3.send(new PutBucketPolicyCommand({ Bucket: publicBucket, Policy: JSON.stringify(policy) }));
-    console.log(`bucket ${publicBucket}: public read enabled`);
+  if (local) {
+    for (const b of publicBuckets) {
+      const policy = {
+        Version: "2012-10-17",
+        Statement: [{ Effect: "Allow", Principal: { AWS: ["*"] }, Action: ["s3:GetObject"], Resource: [`arn:aws:s3:::${b}/*`] }],
+      };
+      await s3.send(new PutBucketPolicyCommand({ Bucket: b, Policy: JSON.stringify(policy) }));
+      console.log(`bucket ${b}: public read enabled`);
+    }
   } else {
     console.log(`R2 detected: enable public access for ${publicBucket} in the Cloudflare dashboard (custom domain or r2.dev).`);
   }

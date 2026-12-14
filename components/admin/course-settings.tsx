@@ -258,8 +258,8 @@ export function ResourcesEditor({
   );
 }
 
-export function DangerZone({ courseId, title, isAdmin }: { courseId: string; title: string; isAdmin: boolean }) {
-  if (!isAdmin) return <p className="text-[14px] text-muted">Only admins can delete a course. Archive it from the Access tab instead.</p>;
+export function DangerZone({ courseId, title, canDelete }: { courseId: string; title: string; canDelete: boolean }) {
+  if (!canDelete) return <p className="text-[14px] text-muted">Your role cannot delete a course. Archive it from the Access tab instead.</p>;
   return (
     <Confirm
       trigger={

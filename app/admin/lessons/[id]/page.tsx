@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { LESSON_TYPE_LABEL } from "@/lib/course";
 import { AdminHeader } from "@/components/admin/ui";
@@ -13,7 +14,7 @@ import { Button } from "@/components/ui/button";
 export const metadata: Metadata = { title: "Edit lesson" };
 
 export default async function LessonEditPage({ params }: PageProps<"/admin/lessons/[id]">) {
-  await requireStaff();
+  await requirePermission("courses");
   const { id } = await params;
   const supabase = await createClient();
   const { data: lesson } = await supabase
@@ -62,13 +63,15 @@ export default async function LessonEditPage({ params }: PageProps<"/admin/lesso
           </Button>
         }
       />
-      <LessonEditor lesson={rest} courseId={course.id} />
-      {quiz ? (
-        <section className="mt-6 rounded-lg bg-card p-5 shadow-card md:p-6">
-          <h2 className="mb-5 font-ui text-[18px] font-semibold text-ink">Questions</h2>
-          <QuizEditor lessonId={lesson.id} initial={quiz} />
-        </section>
-      ) : null}
+      <ViewOnly>
+        <LessonEditor lesson={rest} courseId={course.id} />
+        {quiz ? (
+          <section className="mt-6 rounded-lg bg-card p-5 shadow-card md:p-6">
+            <h2 className="mb-5 font-ui text-[18px] font-semibold text-ink">Questions</h2>
+            <QuizEditor lessonId={lesson.id} initial={quiz} />
+          </section>
+        ) : null}
+      </ViewOnly>
     </>
   );
 }

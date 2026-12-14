@@ -13,6 +13,7 @@ import { Badge, EmptyState, StatusDot } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
 import { mediaUrl } from "@/lib/media";
 import { cn } from "@/lib/utils";
+import { useCan } from "@/components/admin/permissions";
 
 export type HubRow = {
   id: string;
@@ -76,6 +77,8 @@ export function HubAdminList({
   emptyTitle: string;
   emptyBody: string;
 }) {
+  const canCreate = useCan("create");
+  const canReorder = useCan(["create", "update"]);
   const [items, setItems] = useState(rows);
   const [, start] = useTransition();
   const dndId = useId();
@@ -101,18 +104,20 @@ export function HubAdminList({
         title={emptyTitle}
         body={emptyBody}
         action={
-          <Button asChild>
-            <Link href={newHref}>
-              <Plus aria-hidden /> {newLabel}
-            </Link>
-          </Button>
+          canCreate ? (
+            <Button asChild>
+              <Link href={newHref}>
+                <Plus aria-hidden /> {newLabel}
+              </Link>
+            </Button>
+          ) : undefined
         }
       />
     );
   }
   return (
     <div className="space-y-3">
-      <p className="text-[14px] text-muted">Drag the handles to change the order agents see.</p>
+      {canReorder ? <p className="text-[14px] text-muted">Drag the handles to change the order agents see.</p> : null}
       <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((r) => r.id)} strategy={verticalListSortingStrategy}>
           <ul className="space-y-2">

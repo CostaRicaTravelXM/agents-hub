@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { getViewer, isStaff } from "@/lib/auth";
+import { canUpload } from "@/lib/permissions";
 import { abortMultipart, completeMultipart, createMultipart, deleteObject, objectSize, signedPartUrls } from "@/lib/storage";
 import { UPLOAD_RULES, isUploadKey, partSize, uploadDestination } from "@/lib/media";
 
@@ -36,7 +37,7 @@ const body = z.discriminatedUnion("action", [
  */
 export async function POST(request: NextRequest) {
   const viewer = await getViewer();
-  if (!viewer || !isStaff(viewer.profile)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  if (!viewer || !isStaff(viewer.profile) || !canUpload(viewer.permissions)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid upload request" }, { status: 400 });
   const req = parsed.data;

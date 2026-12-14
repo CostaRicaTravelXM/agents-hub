@@ -112,13 +112,13 @@ export const TEAM_COMPANY = "TravelXM";
  * The account metadata for a team member: their name, TravelXM as the company, and
  * what the confirmation email needs for its team wording (team_invite branch).
  */
-export function teamMetadata(d: { firstName: string; lastName: string }, role: TeamRole, invitedBy?: string | null) {
+export function teamMetadata(d: { firstName: string; lastName: string }, role: TeamRole, invitedBy?: string | null, roleLabel?: string | null) {
   const { data } = advisorMetadata({ firstName: d.firstName, lastName: d.lastName, company: TEAM_COMPANY });
   return {
     ...data,
     team_invite: true,
     staff_invite: null,
-    team_role_label: TEAM_ROLE_LABEL[role],
+    team_role_label: roleLabel?.trim() || TEAM_ROLE_LABEL[role],
     invited_by: invitedBy?.trim() || null,
   };
 }
@@ -135,12 +135,14 @@ export async function inviteTeamMember(
   role: TeamRole,
   invitedBy: string | null,
   origin: string,
+  /** A role an admin defined. The account is on the team (content_manager) and holds this role. */
+  custom?: { id: string; name: string } | null,
 ): Promise<StaffInviteResult> {
   const supabase = createServiceClient();
   const existing = await hubAccount(email);
   if (existing?.confirmed) return { ok: false, reason: "member", agentId: existing.id };
 
-  const metadata = teamMetadata(details, role, invitedBy);
+  const metadata = teamMetadata(details, role, invitedBy, custom?.name);
   let id = existing?.id ?? null;
   if (id) {
     const { error } = await supabase.auth.admin.updateUserById(id, { user_metadata: metadata });
@@ -161,6 +163,7 @@ export async function inviteTeamMember(
     .from("profiles")
     .update({
       role,
+      hub_role_id: custom?.id ?? null,
       first_name: metadata.first_name ?? null,
       last_name: metadata.last_name ?? null,
       full_name: metadata.full_name ?? null,

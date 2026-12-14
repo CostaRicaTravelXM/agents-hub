@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { requireAdmin, ROLE_LABEL } from "@/lib/auth";
+import { requireAdmin } from "@/lib/auth";
+import { listRoles, roleLabel, roleOptions } from "@/lib/roles";
 import { createServiceClient } from "@/lib/supabase/server";
 import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
 import { AddTeamMember } from "@/components/admin/add-team-member";
@@ -10,16 +11,19 @@ import { formatDate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Team" };
 
-/** The TravelXM people who run the Hub: content managers and admins, and whether they have opened their account. */
+/** The TravelXM people who run the Hub, the role each one holds, and whether they have opened their account. */
 export default async function TeamPage() {
   const viewer = await requireAdmin();
   const supabase = createServiceClient();
   const { data: people } = await supabase
     .from("profiles")
-    .select("id, email, full_name, role")
+    .select("id, email, full_name, role, hub_role_id")
     .in("role", ["admin", "content_manager"])
     .order("role")
     .order("full_name");
+
+  const roles = await listRoles();
+  const names = new Map(roles.filter((r) => !r.systemKey).map((r) => [r.id, r.name]));
 
   // The team is a handful of people, so asking Auth for each sign-in record is fine.
   const team = await Promise.all(
@@ -33,8 +37,16 @@ export default async function TeamPage() {
     <>
       <AdminHeader
         title="Team"
-        description="The TravelXM people who run the Hub. Content managers look after the content; admins also manage people and access."
-        actions={<AddTeamMember />}
+        description={
+          <>
+            The TravelXM people who run the Hub. What each one can do comes from their role; see{" "}
+            <Link href="/admin/roles" className="xm-link">
+              Roles
+            </Link>
+            .
+          </>
+        }
+        actions={<AddTeamMember roles={roleOptions(roles, { includeAgent: false })} />}
       />
 
       {team.length ? (
@@ -61,7 +73,7 @@ export default async function TeamPage() {
                   <p className="text-[13px] text-muted">{p.email}</p>
                 </Td>
                 <Td>
-                  <Badge tone={p.role === "admin" ? "inverse" : "neutral"}>{ROLE_LABEL[p.role]}</Badge>
+                  <Badge tone={p.role === "admin" ? "inverse" : "neutral"}>{roleLabel(p, names)}</Badge>
                 </Td>
                 <Td className="whitespace-nowrap">
                   <span className="inline-flex items-center gap-2">
@@ -77,7 +89,7 @@ export default async function TeamPage() {
           </tbody>
         </Table>
       ) : (
-        <EmptyState title="No team members yet" body="Add a content manager or admin to share the work." />
+        <EmptyState title="No team members yet" body="Add someone from TravelXM to share the work." />
       )}
 
       <p className="mt-6 max-w-2xl text-[15px] text-muted">

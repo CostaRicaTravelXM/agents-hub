@@ -225,3 +225,58 @@ On a real iPhone, a real iPad and a laptop, signed in as a test agent (a second 
 - **Google key.** In Google Cloud, restrict the Drive key to the Drive API.
 - **Client photos.** Every agent can see `999_Clients pictures & videos` in Marketing Assets, and those Drive files are public to anyone with the link.
 - **Zoho form banner.** At phone width the form's own banner breaks "Upcoming FAM Trips" into pieces. Fix it in Zoho Forms (theme, header text size).
+
+## Email reports (Admin → Reports)
+
+Admins set up reports there: what each one covers, how often it goes out (every week, the 15th and the last day of the month, or the last day of the month) and who receives it. The Hub sends them itself, through the same Zoho mailbox Supabase uses for the sign-in emails. Each report closes at 6 pm Costa Rica time and covers everything since the report before it.
+
+To switch it on in production:
+
+1. **Database.** `npx supabase db push --linked --dry-run`, then without `--dry-run`. It adds `20261211000001_reports.sql` (two new tables, nothing else changes).
+2. **Vercel → Settings → Environment Variables** (Production):
+
+   | Variable | Value |
+   |---|---|
+   | `SMTP_HOST` | `smtp.zoho.com` |
+   | `SMTP_PORT` | `465` |
+   | `SMTP_USER` | the mailbox that sends, the one in Supabase → Authentication → Emails → SMTP Settings |
+   | `SMTP_PASS` | an app password for that mailbox (Zoho Mail → Security → App passwords). A new one just for the Hub is best, so it can be revoked on its own |
+   | `SMTP_SENDER_EMAIL` | the same mailbox |
+   | `SMTP_SENDER_NAME` | `TravelXM Agents Hub` |
+   | `CRON_SECRET` | a long random string (`openssl rand -base64 32`) |
+
+3. **Deploy.** `vercel.json` tells Vercel to call `/api/cron/reports` every hour (Vercel → Settings → Cron Jobs shows it after the deploy). Vercel sends `CRON_SECRET` with each call; anyone else gets a 401. Most calls find nothing to do. The one after 6 pm Costa Rica time on a report's day sends it, and a send that failed is tried again by the next two calls.
+4. **Check.** Admin → Reports → open a report → `Send me a test`. Every send, automatic or by hand, is listed under "Sent recently" with its result.
+
+Until step 2 is done the Reports page says email is not connected, and nothing is sent. Zoho Mail has a daily sending cap for the mailbox; a report is one message, whatever the number of recipients.
+
+## Tools (Admin → Tools)
+
+Two tools that came from the TravelXM Tools Suite (the `PDFOptimizer` repository). No migration.
+
+**PDF Optimizer** is for every signed-in agent (`/pdf-optimizer`, in the main menu) and for admins (Admin → Tools). It needs nothing: it runs in the browser and uploads nothing, and the page says so.
+
+**Email Images** is for admins only.
+
+Email Images uploads to the bucket the Tools Suite already uses, the one behind `https://mail-images.travelxm.com`, so emails already sent keep their images.
+
+1. In Vercel, set `EMAIL_R2_BUCKET` (the bucket's name) and `EMAIL_R2_PUBLIC_URL=https://mail-images.travelxm.com`.
+2. The Hub's R2 token only covers `academy-public` and `academy-private` (step 3 above). Either add the email bucket to that token, or set `EMAIL_R2_ACCESS_KEY_ID` and `EMAIL_R2_SECRET_ACCESS_KEY` to the token the Tools Suite uses (and `EMAIL_R2_ENDPOINT` if that bucket is in another Cloudflare account).
+3. In Cloudflare, on the email bucket → Settings → CORS Policy, add `https://hub.travelxm.com` to the allowed origins (methods PUT, GET, HEAD; allowed headers `*`, because the Hub sends `Cache-Control` with each upload).
+4. Check: sign in as an admin, open Admin → Tools → Email Images, upload a small export and open one of the image addresses.
+
+Until the variables are set the page says image hosting is not connected. `scripts/setup-storage.mts` does not touch this bucket in production.
+
+The files in `public/pdfjs` are copies from `node_modules/pdfjs-dist`. Run `npm run tools:pdfjs` whenever `pdfjs-dist` changes version.
+
+The old Tools Suite site hands out upload addresses for the same bucket to anyone, without a sign-in. Take it down, or redirect it to the Hub, once the team uses the Hub version.
+
+## Roles and permissions (Admin → Roles)
+
+One migration, `20261211000002_roles.sql`: the `hub_roles` table, `profiles.hub_role_id`, and the database rules rewritten to ask `has_permission(area, action)`. No new environment variables.
+
+1. `supabase db push`, then deploy the app. Deploy both together: the app reads the new table on every Admin page.
+2. Nothing changes for existing accounts. Admins keep everything; content managers keep what they had (no deleting courses, groups view only, no reports).
+3. Check: sign in as an admin, open Admin → Roles, create a role and give it to a test account from that person's page.
+
+`is_staff()` now means "admin or the built-in content manager". A custom role gets only what it was given in the Hub, and nothing in the Agent Portal.

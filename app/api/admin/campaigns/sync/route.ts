@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { getViewer, isStaff } from "@/lib/auth";
+import { can, getViewer } from "@/lib/auth";
 import { retryFailedInvites, syncPendingClaims } from "@/lib/campaigns/claims";
 import { zohoConfigured } from "@/lib/zoho/client";
 
@@ -11,7 +11,7 @@ import { zohoConfigured } from "@/lib/zoho/client";
  */
 export async function POST(request: NextRequest) {
   const viewer = await getViewer();
-  if (!viewer || !isStaff(viewer.profile)) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
+  if (!can(viewer, "agents", "read")) return NextResponse.json({ error: "Not allowed" }, { status: 403 });
   const invites = await retryFailedInvites(process.env.NEXT_PUBLIC_APP_URL ?? request.nextUrl.origin);
   if (!zohoConfigured()) return NextResponse.json({ invites, error: "Zoho is not connected. Set ZOHO_CLIENT_ID, ZOHO_CLIENT_SECRET and ZOHO_REFRESH_TOKEN." }, { status: 409 });
   return NextResponse.json({ ...(await syncPendingClaims()), invites });

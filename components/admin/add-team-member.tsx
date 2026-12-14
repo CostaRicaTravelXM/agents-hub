@@ -2,61 +2,63 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowLeft, CircleCheck, Mail, PenLine, Search, ShieldCheck, UserPlus } from "lucide-react";
+import { ArrowLeft, CircleCheck, KeyRound, Mail, PenLine, Search, ShieldCheck, UserPlus } from "lucide-react";
 import { addTeamMember, lookupTeamMember, setUserRole, type TeamLookup } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Radio, RadioGroup } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
+import type { RoleOption } from "@/components/admin/role-select";
 
-type Role = "content_manager" | "admin";
 type Step = "email" | "member" | "details" | "confirm" | "sent";
 
-const ROLES = [
-  { id: "content_manager" as const, icon: PenLine, title: "Content manager", body: "Creates and edits courses, FAM trips, offers, books and links, and sees how agents are progressing." },
-  { id: "admin" as const, icon: ShieldCheck, title: "Admin", body: "Everything a content manager does, plus groups, roles, invitations, the team and deleting courses." },
-];
-const LABEL: Record<"agent" | Role, string> = { agent: "Travel agent", content_manager: "Content manager", admin: "Admin" };
+const ICON = { content_manager: PenLine, admin: ShieldCheck } as const;
+const iconFor = (value: string) => ICON[value as keyof typeof ICON] ?? KeyRound;
 
-function RolePicker({ value, onChange }: { value: Role; onChange: (r: Role) => void }) {
+function RolePicker({ roles, value, onChange }: { roles: RoleOption[]; value: string; onChange: (r: string) => void }) {
   return (
     <fieldset>
       <legend className="font-ui text-[16px] font-semibold text-ink">Access</legend>
-      <RadioGroup value={value} onValueChange={(v) => onChange(v as Role)} className="mt-2 grid gap-3">
-        {ROLES.map((o) => (
-          <label
-            key={o.id}
-            className={cn(
-              "flex cursor-pointer gap-3 rounded-md border-2 p-4 transition-colors duration-120",
-              value === o.id ? "border-primary bg-primary/5" : "border-line hover:border-ink",
-            )}
-          >
-            <Radio value={o.id} className="mt-0.5" aria-label={o.title} />
-            <span>
-              <span className="flex items-center gap-2 font-ui text-[15px] font-semibold text-ink">
-                <o.icon aria-hidden className="size-4 stroke-[2] text-muted" /> {o.title}
+      <RadioGroup value={value} onValueChange={onChange} className="mt-2 grid gap-3">
+        {roles.map((o) => {
+          const Icon = iconFor(o.value);
+          return (
+            <label
+              key={o.value}
+              className={cn(
+                "flex cursor-pointer gap-3 rounded-md border-2 p-4 transition-colors duration-120",
+                value === o.value ? "border-primary bg-primary/5" : "border-line hover:border-ink",
+              )}
+            >
+              <Radio value={o.value} className="mt-0.5" aria-label={o.label} />
+              <span>
+                <span className="flex items-center gap-2 font-ui text-[15px] font-semibold text-ink">
+                  <Icon aria-hidden className="size-4 stroke-[2] text-muted" /> {o.label}
+                </span>
+                <span className="block text-[15px] text-muted">{o.summary}</span>
               </span>
-              <span className="block text-[15px] text-muted">{o.body}</span>
-            </span>
-          </label>
-        ))}
+            </label>
+          );
+        })}
       </RadioGroup>
     </fieldset>
   );
 }
 
 /**
- * Admins add a content manager or admin: email first (checked against the Hub), then
+ * Admins add someone to the team with any role but Travel agent: email first (checked against the Hub), then
  * the name and the access, then one last look at the address. An address that already
  * has an opened account gets its access changed instead, with no email.
  */
-export function AddTeamMember() {
+export function AddTeamMember({ roles }: { roles: RoleOption[] }) {
+  const first = roles[0]?.value ?? "content_manager";
+  const label = (value: string) => roles.find((r) => r.value === value)?.label ?? "this";
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>("email");
   const [email, setEmail] = useState("");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
-  const [role, setRole] = useState<Role>("content_manager");
+  const [role, setRole] = useState(first);
   const [lookup, setLookup] = useState<TeamLookup | null>(null);
   const [userId, setUserId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -67,7 +69,7 @@ export function AddTeamMember() {
     setEmail("");
     setFirstName("");
     setLastName("");
-    setRole("content_manager");
+    setRole(first);
     setLookup(null);
     setUserId(null);
     setError(null);
@@ -81,8 +83,9 @@ export function AddTeamMember() {
       if (!r.ok || !r.data) return setError(r.ok ? "Something went wrong" : r.error);
       setLookup(r.data);
       if (r.data.status === "member") {
+        const held = r.data.role;
         setUserId(r.data.userId);
-        if (r.data.role !== "agent") setRole(r.data.role);
+        if (roles.some((o) => o.value === held)) setRole(held);
         return setStep("member");
       }
       setFirstName(r.data.firstName);
@@ -101,7 +104,12 @@ export function AddTeamMember() {
   function send() {
     setError(null);
     start(async () => {
-      const r = await addTeamMember({ email, first_name: firstName, last_name: lastName, role });
+      const r = await addTeamMember({
+        email,
+        first_name: firstName,
+        last_name: lastName,
+        role,
+      });
       if (!r.ok) return setError(r.error);
       setUserId(r.data?.userId ?? null);
       setStep("sent");
@@ -141,7 +149,11 @@ export function AddTeamMember() {
           <UserPlus aria-hidden /> Add team member
         </Button>
       </DialogTrigger>
-      <DialogContent side="sheet" title={title} description={step === "email" ? "A content manager or admin. We check whether the address has a Hub account first." : undefined}>
+      <DialogContent
+        side="sheet"
+        title={title}
+        description={step === "email" ? "Someone from TravelXM who will work in Admin. We check whether the address has a Hub account first." : undefined}
+      >
         {step === "email" ? (
           <form onSubmit={findPerson} className="space-y-4">
             <Field label="Work email" htmlFor="team-email">
@@ -157,18 +169,18 @@ export function AddTeamMember() {
         {step === "member" && member ? (
           <div className="space-y-5">
             <div className="rounded-md bg-sunken p-4 text-[16px] text-ink">
-              <strong className="font-semibold">{member.name ?? email}</strong> already has a Hub account, as {LABEL[member.role]}. Change their access below; they keep the same
+              <strong className="font-semibold">{member.name ?? email}</strong> already has a Hub account, as {member.roleLabel}. Change their access below; they keep the same
               sign-in and no email is sent.
             </div>
-            <RolePicker value={role} onChange={setRole} />
-            {member.role === role ? <p className="text-[15px] text-muted">They already have {LABEL[role]} access.</p> : null}
+            <RolePicker roles={roles} value={role} onChange={setRole} />
+            {member.role === role ? <p className="text-[15px] text-muted">They already have {label(role)} access.</p> : null}
             {alert}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
               <Button type="button" variant="ghost" size="lg" onClick={back("email")} disabled={pending}>
                 <ArrowLeft aria-hidden /> Change email
               </Button>
               <Button size="lg" onClick={changeAccess} loading={pending} disabled={member.role === role}>
-                <ShieldCheck aria-hidden /> Give {LABEL[role]} access
+                <ShieldCheck aria-hidden /> Give {label(role)} access
               </Button>
             </div>
           </div>
@@ -180,7 +192,9 @@ export function AddTeamMember() {
               <Mail aria-hidden className="size-5 shrink-0 stroke-[1.75] text-muted" />
               <span className="min-w-0 truncate font-semibold">{email}</span>
             </p>
-            {lookup?.status === "pending" ? <p className="rounded-md bg-sunken p-3 text-[15px] text-ink">Invited before but never opened. Sending again replaces the old link.</p> : null}
+            {lookup?.status === "pending" ? (
+              <p className="rounded-md bg-sunken p-3 text-[15px] text-ink">Invited before but never opened. Sending again replaces the old link.</p>
+            ) : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="First name" htmlFor="team-first">
                 <Input id="team-first" required value={firstName} onChange={(e) => setFirstName(e.target.value)} maxLength={80} autoComplete="off" />
@@ -189,7 +203,7 @@ export function AddTeamMember() {
                 <Input id="team-last" required value={lastName} onChange={(e) => setLastName(e.target.value)} maxLength={80} autoComplete="off" />
               </Field>
             </div>
-            <RolePicker value={role} onChange={setRole} />
+            <RolePicker roles={roles} value={role} onChange={setRole} />
             {alert}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
               <Button type="button" variant="ghost" size="lg" onClick={back("email")}>
@@ -208,11 +222,12 @@ export function AddTeamMember() {
               <p className="text-[15px] text-muted">We will email the invitation to</p>
               <p className="xm-subtitle-sm mt-1 break-all text-ink">{email}</p>
               <p className="mt-3 text-[16px] text-ink">
-                {firstName} {lastName} · {LABEL[role]}
+                {firstName} {lastName} · {label(role)}
               </p>
             </div>
             <p className="text-[15px] text-muted">
-              Sending creates their account with {LABEL[role]} access and emails them a button that signs them in to Admin. Check the address: the email goes to exactly what you typed.
+              Sending creates their account with {label(role)} access and emails them a button that signs them in to Admin. Check the address: the email goes to exactly what you
+              typed.
             </p>
             {alert}
             <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
@@ -232,7 +247,7 @@ export function AddTeamMember() {
               <CircleCheck aria-hidden className="mt-0.5 size-6 shrink-0 stroke-[1.75] text-primary" />
               {promoted ? (
                 <span>
-                  {member?.name ?? email} now has {LABEL[role]} access. They see it the next time they open a page.
+                  {member?.name ?? email} now has {label(role)} access. They see it the next time they open a page.
                 </span>
               ) : (
                 <span>

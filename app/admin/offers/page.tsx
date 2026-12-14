@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
-import { requireStaff } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
+import { Can, ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader } from "@/components/admin/ui";
 import { HubAdminList } from "@/components/admin/hub-admin-list";
@@ -11,7 +12,7 @@ import { formatDate } from "@/lib/utils";
 export const metadata: Metadata = { title: "Current Offers" };
 
 export default async function AdminOffersPage() {
-  await requireStaff();
+  await requirePermission("offers");
   const supabase = await createClient();
   const { data } = await supabase.from("hub_offers").select("*").order("sort_order").order("created_at");
   const rows = (data ?? []).map((m) => ({
@@ -30,14 +31,18 @@ export default async function AdminOffersPage() {
         title="Current Offers"
         description="Promotions with a start and end date. Expired offers disappear for agents on their own."
         actions={
-          <Button asChild>
-            <Link href="/admin/offers/new">
-              <Plus aria-hidden /> New offer
-            </Link>
-          </Button>
+          <Can action="create">
+            <Button asChild>
+              <Link href="/admin/offers/new">
+                <Plus aria-hidden /> New offer
+              </Link>
+            </Button>
+          </Can>
         }
       />
-      <HubAdminList table="hub_offers" rows={rows} newHref="/admin/offers/new" newLabel="New offer" emptyTitle="No offers yet" emptyBody="Create the first promotion." />
+      <ViewOnly>
+        <HubAdminList table="hub_offers" rows={rows} newHref="/admin/offers/new" newLabel="New offer" emptyTitle="No offers yet" emptyBody="Create the first promotion." />
+      </ViewOnly>
     </>
   );
 }

@@ -14,6 +14,7 @@ const PROTECTED = [
   "/books",
   "/read",
   "/marketing",
+  "/pdf-optimizer",
   "/profile",
   "/welcome",
   "/admin",

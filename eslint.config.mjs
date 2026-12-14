@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Copies of pdf.js files, made by `npm run tools:pdfjs`.
+    "public/pdfjs/**",
   ]),
 ]);
 

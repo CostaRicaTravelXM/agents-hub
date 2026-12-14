@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
-import { isAdmin, requireStaff } from "@/lib/auth";
+import { can, requirePermission } from "@/lib/auth";
+import { ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { LESSON_TYPE_LABEL, type LessonType } from "@/lib/course";
 import { AdminHeader, Kpi, Panel, Table, Td, Th } from "@/components/admin/ui";
@@ -47,7 +48,7 @@ function lessonReady(l: { type: LessonType; video_key: string | null; file_key: 
 }
 
 export default async function CourseBuilder({ params, searchParams }: PageProps<"/admin/courses/[id]">) {
-  const viewer = await requireStaff();
+  const viewer = await requirePermission("courses");
   const { id } = await params;
   const sp = await searchParams;
   const tab: Tab = TABS.some((t) => t.id === sp.tab) ? (sp.tab as Tab) : "details";
@@ -94,7 +95,7 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
           <CourseForm course={course} categories={categories ?? []} />
         </div>
         <Panel title="Danger zone">
-          <DangerZone courseId={course.id} title={course.title} isAdmin={isAdmin(viewer.profile)} />
+          <DangerZone courseId={course.id} title={course.title} canDelete={can(viewer, "courses", "delete")} />
         </Panel>
       </div>
     );
@@ -230,7 +231,7 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
           </Link>
         ))}
       </nav>
-      {body}
+      <ViewOnly>{body}</ViewOnly>
     </>
   );
 }

@@ -5,7 +5,10 @@ import { setUserRole } from "@/app/actions/admin";
 import { NativeSelect } from "@/components/ui/form";
 import { notify } from "@/components/ui/toast";
 
-export function RoleSelect({ userId, role }: { userId: string; role: string }) {
+export type RoleOption = { value: string; label: string; /** What the role can do, in a few words. */ summary: string };
+
+/** Admins change what an account can do. `role` and each option's value are a built-in key or a custom role's id. */
+export function RoleSelect({ userId, role, roles }: { userId: string; role: string; roles: RoleOption[] }) {
   const [pending, start] = useTransition();
   return (
     <div>
@@ -28,9 +31,11 @@ export function RoleSelect({ userId, role }: { userId: string; role: string }) {
           });
         }}
       >
-        <option value="agent">Travel agent</option>
-        <option value="content_manager">Content manager (courses and analytics)</option>
-        <option value="admin">Admin (everything, including people and groups)</option>
+        {roles.map((r) => (
+          <option key={r.value} value={r.value}>
+            {r.label} ({r.summary})
+          </option>
+        ))}
       </NativeSelect>
     </div>
   );

@@ -57,6 +57,42 @@ export const env = {
       apiUrl: (process.env.ZOHO_API_URL || "https://www.zohoapis.com").replace(/\/$/, ""),
     };
   },
+  /**
+   * The mailbox the Hub sends its own email from (Admin → Reports): the same SMTP
+   * account Supabase Auth uses for sign-in emails. Unset: reports cannot be sent.
+   */
+  get smtp() {
+    const host = process.env.SMTP_HOST;
+    const sender = process.env.SMTP_SENDER_EMAIL || process.env.SMTP_USER;
+    if (!host || !sender) return undefined;
+    const port = Number(process.env.SMTP_PORT) || 465;
+    return {
+      host,
+      port,
+      user: process.env.SMTP_USER || undefined,
+      pass: process.env.SMTP_PASS || undefined,
+      sender,
+      senderName: process.env.SMTP_SENDER_NAME || "TravelXM Agents Hub",
+    };
+  },
+  /**
+   * Admin → Tools → Email images: the public bucket email images are hosted in. It is not
+   * one of the Hub's media buckets, because emails already sent point at its address.
+   * Endpoint and keys fall back to the Hub's own storage account. Unset: the tool says so.
+   */
+  get emailImages() {
+    const bucket = process.env.EMAIL_R2_BUCKET;
+    const publicUrl = process.env.EMAIL_R2_PUBLIC_URL;
+    const endpoint = process.env.EMAIL_R2_ENDPOINT || process.env.R2_ENDPOINT;
+    const accessKeyId = process.env.EMAIL_R2_ACCESS_KEY_ID || process.env.R2_ACCESS_KEY_ID;
+    const secretAccessKey = process.env.EMAIL_R2_SECRET_ACCESS_KEY || process.env.R2_SECRET_ACCESS_KEY;
+    if (!bucket || !publicUrl || !endpoint || !accessKeyId || !secretAccessKey) return undefined;
+    return { bucket, publicUrl: publicUrl.replace(/\/+$/, ""), endpoint: endpoint.replace(/\/+$/, ""), accessKeyId, secretAccessKey };
+  },
+  /** Vercel sends this as a bearer token when it calls /api/cron/*. Unset: the job refuses to run. */
+  get cronSecret() {
+    return process.env.CRON_SECRET || undefined;
+  },
   /** Cloudflare Turnstile for the public gift page. Unset skips the check. */
   get turnstile() {
     const siteKey = process.env.TURNSTILE_SITE_KEY;
