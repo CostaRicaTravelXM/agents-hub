@@ -1,5 +1,5 @@
 /**
- * Copies the files pdf.js fetches while it draws a page (image decoders, the standard 14
+ * Copies pdf.js's worker and the files it fetches while it draws a page (image decoders, the standard 14
  * fonts, character maps and colour profiles) from node_modules/pdfjs-dist into public/pdfjs,
  * where Admin → Tools → PDF Optimizer reads them. Run it again after upgrading pdfjs-dist:
  *   npm run tools:pdfjs
@@ -11,6 +11,10 @@ const from = path.resolve("node_modules/pdfjs-dist");
 const to = path.resolve("public/pdfjs");
 
 rmSync(to, { recursive: true, force: true });
+mkdirSync(to, { recursive: true });
+// The worker itself, started by lib/tools/pdf/pdfjs.ts.
+cpSync(path.join(from, "build/pdf.worker.min.mjs"), path.join(to, "pdf.worker.min.mjs"));
+console.log("pdf.worker.min.mjs");
 for (const folder of ["wasm", "standard_fonts", "cmaps", "iccs"]) {
   mkdirSync(path.join(to, folder), { recursive: true });
   // quickjs is the sandbox for scripts inside PDFs, which nothing here runs.

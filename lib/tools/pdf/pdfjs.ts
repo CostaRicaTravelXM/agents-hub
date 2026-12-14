@@ -12,8 +12,14 @@ export function loadPdfJs(): Promise<PdfJs> {
   return pdfjsPromise;
 }
 
+/**
+ * pdf.js's own worker, served as a plain file from public/pdfjs rather than bundled. A
+ * production build gave a bundled one the same chunks as the optimizer's worker, so pdf.js
+ * waited forever for an answer and the page never drew. Absolute, because the flatten
+ * fallback starts it from inside a worker.
+ */
 export function startPdfJsWorker(): Worker {
-  return new Worker(new URL("./worker/pdfjs.worker.ts", import.meta.url), { type: "module" });
+  return new Worker(`${self.location.origin}/pdfjs/pdf.worker.min.mjs`, { type: "module" });
 }
 
 /**
