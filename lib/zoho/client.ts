@@ -142,6 +142,18 @@ export async function findByEmail(module: ZohoModule, email: string): Promise<Zo
   };
 }
 
+/** The record with this email and the fields asked for, or null. */
+export async function findRecordByEmail(module: ZohoModule, email: string, fields: readonly string[]): Promise<ZohoResult<{ module: ZohoModule; id: string; record: ZohoRecord } | null>> {
+  const res = await call<{ data?: Record<string, unknown>[] }>(
+    "GET",
+    `/${module}/search?email=${encodeURIComponent(email.trim().toLowerCase())}&fields=${["id", ...fields].join(",")}&per_page=1`,
+  );
+  if (!res.ok) return res;
+  const row = res.data?.data?.[0];
+  if (!row || typeof row.id !== "string") return { ok: true, data: null };
+  return { ok: true, data: { module, id: row.id, record: row } };
+}
+
 /** Contacts first (they are customers already), then Leads. */
 export async function findAdvisor(email: string): Promise<ZohoResult<FoundRecord | null>> {
   const contact = await findByEmail("Contacts", email);
@@ -197,6 +209,31 @@ export async function updateRecord(module: ZohoModule, id: string, record: ZohoR
   return row.ok ? { ok: true, data: true } : row;
 }
 
+/**
+ * Updates a record; a value that clashes with another record's unique field
+ * (a shared office phone) is left out instead of failing the whole update.
+ */
+export async function updateRecordLenient(module: ZohoModule, id: string, record: ZohoRecord): Promise<ZohoResult<{ dropped: string[] }>> {
+  const data = { ...record };
+  const dropped: string[] = [];
+  for (let attempt = 0; attempt < 4; attempt++) {
+    if (!Object.keys(data).length) return { ok: true, data: { dropped } };
+    const res = await call<{ data?: RowResult[] }>("PUT", `/${module}/${encodeURIComponent(id)}`, { data: [data] });
+    const row = (res.ok ? res.data : (res.body as { data?: RowResult[] } | null | undefined))?.data?.[0];
+    if (row?.status === "success") return { ok: true, data: { dropped } };
+    const field = row?.code === "DUPLICATE_DATA" ? row.details?.api_name : undefined;
+    if (field && field in data) {
+      delete data[field];
+      dropped.push(field);
+      continue;
+    }
+    if (!res.ok) return res;
+    const checked = firstRow(res.data);
+    return checked.ok ? { ok: true, data: { dropped } } : checked;
+  }
+  return fail("http", "Zoho kept refusing the update as a duplicate");
+}
+
 /** Adds tags without touching the ones the record already has. */
 export async function addTags(module: ZohoModule, id: string, tags: string[]): Promise<ZohoResult<true>> {
   if (!tags.length) return { ok: true, data: true };
@@ -211,4 +248,60 @@ export async function addTags(module: ZohoModule, id: string, tags: string[]): P
 
 function text(v: unknown) {
   return typeof v === "string" ? v.trim() : "";
+}
+
+/** Zoho search criteria treat ( ) , and \\ as syntax. */
+function criteriaValue(v: string) {
+  return v.replace(/[\\(),]/g, (c) => `\\${c}`);
+}
+
+export type FoundAccount = { id: string; name: string };
+
+/** Account names matching one field value, for the agency list. Follows Zoho's pages up to `max` records. */
+export async function listAccounts(field: string, value: string, max = 1000): Promise<ZohoResult<FoundAccount[]>> {
+  const out: FoundAccount[] = [];
+  for (let page = 1; out.length < max; page++) {
+    const res = await call<{ data?: Record<string, unknown>[]; info?: { more_records?: boolean } }>(
+      "GET",
+      `/Accounts/search?criteria=${encodeURIComponent(`(${field}:equals:${criteriaValue(value)})`)}&fields=id,Account_Name&per_page=200&page=${page}`,
+    );
+    if (!res.ok) return res;
+    for (const row of res.data?.data ?? []) {
+      if (typeof row.id === "string" && text(row.Account_Name)) out.push({ id: row.id, name: text(row.Account_Name) });
+    }
+    if (!res.data?.info?.more_records) break;
+  }
+  return { ok: true, data: out };
+}
+
+/** The Account with exactly this name (Zoho compares without case), or null. */
+export async function findAccountByName(name: string): Promise<ZohoResult<FoundAccount | null>> {
+  const res = await call<{ data?: Record<string, unknown>[] }>(
+    "GET",
+    `/Accounts/search?criteria=${encodeURIComponent(`(Account_Name:equals:${criteriaValue(name.trim())})`)}&fields=id,Account_Name&per_page=1`,
+  );
+  if (!res.ok) return res;
+  const row = res.data?.data?.[0];
+  if (!row || typeof row.id !== "string") return { ok: true, data: null };
+  return { ok: true, data: { id: row.id, name: text(row.Account_Name) } };
+}
+
+/** Creates an Account, or returns the one Zoho already has under that name. No workflow runs. */
+export async function createAccount(record: ZohoRecord): Promise<ZohoResult<{ id: string; created: boolean }>> {
+  const res = await call<{ data?: RowResult[] }>("POST", "/Accounts", { data: [record], trigger: [] });
+  const row = (res.ok ? res.data : (res.body as { data?: RowResult[] } | null | undefined))?.data?.[0];
+  if (row?.status === "success" && row.details?.id) return { ok: true, data: { id: row.details.id, created: true } };
+  if (row?.code === "DUPLICATE_DATA" && row.details?.duplicate_record?.id) return { ok: true, data: { id: row.details.duplicate_record.id, created: false } };
+  if (!res.ok) return res;
+  const checked = firstRow(res.data);
+  return checked.ok ? fail("http", "Zoho did not return the account id") : checked;
+}
+
+export async function addNote(module: ZohoModule, id: string, title: string, content: string): Promise<ZohoResult<true>> {
+  const res = await call<{ data?: RowResult[] }>("POST", `/${module}/${encodeURIComponent(id)}/Notes`, {
+    data: [{ Note_Title: title, Note_Content: content }],
+  });
+  if (!res.ok) return res;
+  const row = firstRow(res.data);
+  return row.ok ? { ok: true, data: true } : row;
 }

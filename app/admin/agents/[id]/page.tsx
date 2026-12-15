@@ -30,7 +30,7 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
   const viewer = await requirePermission("agents");
   const { id } = await params;
   const supabase = await createClient();
-  const [{ data: person }, { data: summary }, { data: enrollments }, { data: certs }, { data: groups }, { data: events }, { data: crm }] = await Promise.all([
+  const [{ data: person }, { data: summary }, { data: enrollments }, { data: certs }, { data: groups }, { data: events }, { data: crm }, { data: verification }] = await Promise.all([
     supabase.from("profiles").select("*").eq("id", id).maybeSingle(),
     supabase.from("agent_summary").select("*").eq("id", id).maybeSingle(),
     supabase
@@ -47,6 +47,7 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
       .order("created_at", { ascending: false })
       .limit(25),
     supabase.from("hub_crm_leads").select("sent_at, attempts, last_error").eq("user_id", id).maybeSingle(),
+    supabase.from("agent_verifications").select("status, completed_via, reviewed_at, crm_synced_at, crm_sync_error, crm_sync_attempts").eq("user_id", id).maybeSingle(),
   ]);
   if (!person) notFound();
 
@@ -64,6 +65,19 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
     : crm?.last_error
       ? `Not sent after ${crm.attempts} ${crm.attempts === 1 ? "try" : "tries"}: ${crm.last_error}`
       : "Not sent yet";
+
+  const profileStatus =
+    verification?.status !== "approved"
+      ? "Not completed"
+      : `Completed ${formatDate(verification.reviewed_at ?? "")}${verification.completed_via === "crm" ? " (Zoho already had it)" : ""}`;
+  const profileCrm =
+    verification?.status !== "approved" || verification.completed_via === "crm"
+      ? null
+      : verification.crm_synced_at
+        ? `Sent ${formatDate(verification.crm_synced_at)}${verification.crm_sync_error ? `. ${verification.crm_sync_error}` : ""}`
+        : verification.crm_sync_error
+          ? `Not sent after ${verification.crm_sync_attempts} ${verification.crm_sync_attempts === 1 ? "try" : "tries"}: ${verification.crm_sync_error}`
+          : "Not sent yet";
 
   return (
     <>
@@ -83,6 +97,8 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
               {[
                 ["Agency", person.is_independent ? "Independent agent" : person.company],
                 ["Zoho CRM", crmStatus],
+                ["Profile", profileStatus],
+                ...(profileCrm ? [["Profile in Zoho", profileCrm]] : []),
                 ["Job title", person.job_title],
                 ["Country", person.country],
                 ["Phone", person.phone],

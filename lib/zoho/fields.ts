@@ -57,3 +57,24 @@ export function buildZohoLead(input: LeadInput): ZohoRecord {
   if (f.channel && input.channel) record[f.channel] = input.channel;
   return record;
 }
+
+/**
+ * The advisor profile ("Complete your profile") in Zoho CRM. API names read from
+ * this CRM's field list on 2026-12-15. Zoho silently drops a field that is not on
+ * the record's layout, so sending one a layout lacks is harmless.
+ */
+export const ZOHO_LAYOUTS = {
+  /** Leads "Direct": the layout a Lead gets when none is named. It has no profile fields. */
+  leadsStandard: "5529592000000091055",
+  /** Leads "Travel Agents": partner type, host agency, accreditation numbers. */
+  leadsTravelAgents: "5529592000010942001",
+  /** Accounts "Travel Agents": partner type and account status. */
+  accountsTravelAgents: "5529592000020753026",
+} as const;
+
+export const PROFILE_TAG = "Hub profile completed";
+/** A Lead further along the pipeline than these is not moved back to Verified. */
+export const LEAD_STATUS_VERIFIED = "Verified";
+export const LEAD_STATUSES_BEFORE_VERIFIED = ["", "-None-", "New", "Not Contacted", "Verification Pending"];
+
+export const HOST_AGENCY_ACCOUNT = { field: "Partner_Type", value: "Host Agency", status: "Pending Verification" } as const;
