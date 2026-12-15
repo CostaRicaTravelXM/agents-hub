@@ -10,7 +10,7 @@ test("an advisor completes their profile in the Hub", async ({ page }) => {
 
   // Asked on Home, never required.
   await page.goto("/dashboard");
-  await page.getByRole("link", { name: /Complete your profile/ }).click();
+  await page.getByRole("link", { name: /Your profile is not complete/ }).click();
   await expect(page).toHaveURL(/\/profile\/complete/);
   await expect(page.getByRole("heading", { name: "Complete your profile" })).toBeVisible();
 
@@ -62,7 +62,7 @@ test("an advisor completes their profile in the Hub", async ({ page }) => {
 
   // Home stops asking, and the profile page says so.
   await page.goto("/dashboard");
-  await expect(page.getByRole("link", { name: /Complete your profile/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /Your profile is not complete/ })).toHaveCount(0);
   await page.goto("/profile");
   await expect(page.getByText("Profile completed")).toBeVisible();
 });

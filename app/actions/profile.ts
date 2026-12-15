@@ -1,7 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
-import { refresh } from "next/cache";
+import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
 import { after } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -140,5 +140,7 @@ export async function completeProfile(_prev: FormState, formData: FormData): Pro
   if (error) return { error: error.code === "42501" ? "Confirm your email address first: open the link we sent you when you signed up." : "Your profile was not saved. Please try again." };
 
   after(() => syncProfileToCrm({ ...viewer, profileCompleted: true, profileSynced: false }));
+  // The "not complete" banner lives in the app layout: drop every cached copy of it.
+  revalidatePath("/", "layout");
   redirect(next);
 }

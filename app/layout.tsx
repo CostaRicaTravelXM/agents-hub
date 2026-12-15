@@ -36,7 +36,14 @@ export const metadata: Metadata = {
     "The TravelXM hub for travel advisors who sell Costa Rica: training and certification, masterclasses, FAM trips, current offers, books and marketing assets.",
   applicationName: "TravelXM Agents Hub",
   appleWebApp: { capable: true, title: "TravelXM Agents Hub", statusBarStyle: "default" },
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  // Listed by hand: setting `icons` here stops Next from adding app/icon.png by itself.
+  icons: {
+    icon: [
+      { url: "/favicon.ico", sizes: "any" },
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
+  },
 };
 
 export const viewport: Viewport = {

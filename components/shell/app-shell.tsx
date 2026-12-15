@@ -3,6 +3,7 @@ import type { Viewer } from "@/lib/auth";
 import { isStaff } from "@/lib/auth";
 import { LogoBadge, Wordmark } from "@/components/brand";
 import { BottomTabs, SidebarNav } from "@/components/shell/nav";
+import { ProfileBanner } from "@/components/shell/profile-banner";
 import { UserMenu } from "@/components/shell/user-menu";
 import { cn } from "@/lib/utils";
 
@@ -35,6 +36,7 @@ export function AppShell({ viewer, children }: { viewer: Viewer; children: React
       </aside>
 
       <div className="min-w-0">
+        {!staff && !viewer.profileCompleted ? <ProfileBanner /> : null}
         <main id="main" className="pb-[calc(84px+env(safe-area-inset-bottom)+24px)] lg:pb-16">
           {children}
         </main>
