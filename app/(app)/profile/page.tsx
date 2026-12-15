@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { LogOut, Users } from "lucide-react";
-import { requireViewer } from "@/lib/auth";
+import Link from "next/link";
+import { isStaff, requireViewer } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { signOut } from "@/app/actions/auth";
 import { Page, PageHeader } from "@/components/shell/app-shell";
@@ -44,6 +45,9 @@ export default async function ProfilePage() {
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
             <Badge tone={p.role === "agent" ? "neutral" : "inverse"} className={p.role === "agent" ? "bg-white" : undefined}>{viewer.roleName}</Badge>
+            {isStaff(p) ? null : viewer.profileCompleted ? (
+              <Badge tone="neutral" className="bg-white">Profile completed</Badge>
+            ) : null}
             <Badge tone="neutral" className="bg-white">Member since {formatDate(p.created_at, { month: "short", year: "numeric" })}</Badge>
           </div>
         </div>
@@ -52,6 +56,14 @@ export default async function ProfilePage() {
       <Section title="Your details" description="Shown on your certificates and to the TravelXM team.">
         <ProfileForm profile={p} />
       </Section>
+
+      {isStaff(p) || viewer.profileCompleted ? null : (
+        <Section title="Complete your profile" description="How you work, your host agency and your licence. TravelXM needs it to set up your commissions.">
+          <Button asChild size="lg">
+            <Link href="/profile/complete?next=/profile">Complete my profile</Link>
+          </Button>
+        </Section>
+      )}
 
       <Section title="Groups" description="Partner programs and cohorts give you access to extra courses. Enter the invite code TravelXM sent you.">
         {groups?.length ? (

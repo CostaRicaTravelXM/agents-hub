@@ -79,7 +79,12 @@ export type Database = {
       agent_verifications: {
         Row: {
           answers: Json
+          completed_via: string | null
           created_at: string
+          crm_checked_at: string | null
+          crm_note_added: boolean
+          crm_sync_attempts: number
+          crm_sync_claimed_at: string | null
           crm_sync_error: string | null
           crm_synced_at: string | null
           current_step: number
@@ -95,7 +100,12 @@ export type Database = {
         }
         Insert: {
           answers?: Json
+          completed_via?: string | null
           created_at?: string
+          crm_checked_at?: string | null
+          crm_note_added?: boolean
+          crm_sync_attempts?: number
+          crm_sync_claimed_at?: string | null
           crm_sync_error?: string | null
           crm_synced_at?: string | null
           current_step?: number
@@ -111,7 +121,12 @@ export type Database = {
         }
         Update: {
           answers?: Json
+          completed_via?: string | null
           created_at?: string
+          crm_checked_at?: string | null
+          crm_note_added?: boolean
+          crm_sync_attempts?: number
+          crm_sync_claimed_at?: string | null
           crm_sync_error?: string | null
           crm_synced_at?: string | null
           current_step?: number
@@ -2838,6 +2853,74 @@ export type Database = {
         Args: { p_payload: Json; p_user: string }
         Returns: boolean
       }
+      claim_profile_crm_check: { Args: { p_user: string }; Returns: boolean }
+      claim_profile_crm_sync: {
+        Args: { p_user: string }
+        Returns: {
+          answers: Json
+          completed_via: string | null
+          created_at: string
+          crm_checked_at: string | null
+          crm_note_added: boolean
+          crm_sync_attempts: number
+          crm_sync_claimed_at: string | null
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          current_step: number
+          logo_path: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          status: Database["public"]["Enums"]["agent_verification_status"]
+          submitted_at: string | null
+          updated_at: string
+          user_id: string
+          zoho_module: string | null
+          zoho_record_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "agent_verifications"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      complete_agent_profile: {
+        Args: {
+          p_answers: Json
+          p_logo_path?: string
+          p_user: string
+          p_via: string
+          p_zoho_module?: string
+          p_zoho_record_id?: string
+        }
+        Returns: {
+          answers: Json
+          completed_via: string | null
+          created_at: string
+          crm_checked_at: string | null
+          crm_note_added: boolean
+          crm_sync_attempts: number
+          crm_sync_claimed_at: string | null
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          current_step: number
+          logo_path: string | null
+          review_note: string | null
+          reviewed_at: string | null
+          status: Database["public"]["Enums"]["agent_verification_status"]
+          submitted_at: string | null
+          updated_at: string
+          user_id: string
+          zoho_module: string | null
+          zoho_record_id: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "agent_verifications"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       complete_lesson: {
         Args: { p_lesson: string }
         Returns: {
@@ -3061,7 +3144,12 @@ export type Database = {
         Args: { p_answers: Json; p_logo_path?: string; p_step: number }
         Returns: {
           answers: Json
+          completed_via: string | null
           created_at: string
+          crm_checked_at: string | null
+          crm_note_added: boolean
+          crm_sync_attempts: number
+          crm_sync_claimed_at: string | null
           crm_sync_error: string | null
           crm_synced_at: string | null
           current_step: number
@@ -3111,7 +3199,12 @@ export type Database = {
         Args: never
         Returns: {
           answers: Json
+          completed_via: string | null
           created_at: string
+          crm_checked_at: string | null
+          crm_note_added: boolean
+          crm_sync_attempts: number
+          crm_sync_claimed_at: string | null
           crm_sync_error: string | null
           crm_synced_at: string | null
           current_step: number

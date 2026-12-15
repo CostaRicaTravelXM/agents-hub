@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, Gift, PlayCircle } from "lucide-react";
-import { requireViewer } from "@/lib/auth";
+import { ChevronRight, ClipboardCheck, Gift, PlayCircle } from "lucide-react";
+import { isStaff, requireViewer } from "@/lib/auth";
 import { hasConfirmedClaim } from "@/lib/campaigns/claims";
 import { getCatalog, getCourseDetail } from "@/lib/queries";
 import { hubCounts, listCurrentOffers, listFamTrips } from "@/lib/hub/queries";
@@ -92,6 +92,23 @@ export default async function DashboardPage() {
             </div>
           </Link>
         </section>
+      ) : null}
+
+      {/* Asked, never required: nothing in the Hub waits on it. */}
+      {!viewer.profileCompleted && !isStaff(viewer.profile) ? (
+        <Link
+          href="/profile/complete"
+          className="xm-reveal group mb-8 flex min-h-[88px] items-center gap-4 rounded-lg border border-line bg-card p-4 transition-[border-color] duration-200 ease-standard hover:border-ink md:mb-10 md:p-5"
+        >
+          <span className="grid size-12 shrink-0 place-items-center rounded-md bg-toucan/25 text-ink">
+            <ClipboardCheck aria-hidden className="size-6 stroke-[1.75]" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block font-ui text-[17px] leading-snug font-semibold text-ink">Complete your profile</span>
+            <span className="mt-0.5 block text-[15px] text-muted">Tell us how you work so we can set up your commissions. About three minutes.</span>
+          </span>
+          <ChevronRight aria-hidden className="size-5 shrink-0 stroke-[2] text-muted transition-[translate] duration-200 ease-standard group-hover:translate-x-0.5" />
+        </Link>
       ) : null}
 
       {/* Every module, one tile each */}
