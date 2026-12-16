@@ -78,7 +78,7 @@ select throws_ok(
 -- ---------------------------------------------------------------- notifications so far
 reset role;
 select is((select count(*)::int from public.hub_notifications where user_id = '00000000-0000-0000-0000-0000000000d4' and kind = 'quote'), 2, 'the team got the new request and the message in the bell');
-select is((select count(*)::int from public.hub_email_outbox where to_email = 'sam@test.dev'), 2, 'and by email');
+select is((select count(*)::int from public.hub_email_outbox where to_email = 'sam@test.dev'), 0, 'but not by email: that goes to the shared mailboxes');
 select is((select count(*)::int from public.hub_notifications where user_id = '00000000-0000-0000-0000-0000000000d5'), 0, 'a role without Quotes is not notified');
 select is((select count(*)::int from public.hub_email_outbox where to_email = 'ana@test.dev'), 1, 'the advisor got the confirmation by email');
 select ok((select staff_unread and not agent_unread from public.hub_quote_requests where id = current_setting('test.q')::bigint), 'the request waits for the team');

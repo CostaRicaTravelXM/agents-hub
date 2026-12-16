@@ -53,7 +53,7 @@ export async function flushOutbox(opts: { kind?: "quote" | "announcement" | "sys
 
 /**
  * The shared mailboxes in QUOTE_STAFF_EMAILS hear about what advisors do on a
- * quote. Team accounts are told by the database itself (hub_quote_notify_staff).
+ * quote. Team accounts get the bell only, from the database (hub_quote_notify_staff).
  */
 export async function queueStaffMailboxes(quote: { id: number; title: string; zoho_deal_number: string | null }, title: string, body: string): Promise<void> {
   const to = env.quoteStaffEmails;
@@ -61,12 +61,7 @@ export async function queueStaffMailboxes(quote: { id: number; title: string; zo
   try {
     const supabase = createServiceClient();
     const ref = quote.zoho_deal_number ?? `Request #${quote.id}`;
-    // A team account with the same address already has this email.
-    const { data: known } = await supabase.from("profiles").select("email").in("email", to).neq("role", "agent");
-    const skip = new Set((known ?? []).map((p) => p.email.toLowerCase()));
-    const rows = to
-      .filter((email) => !skip.has(email))
-      .map((email) => ({
+    const rows = to.map((email) => ({
         to_email: email,
         kind: "quote",
         subject: `${title} · ${ref}`.slice(0, 200),

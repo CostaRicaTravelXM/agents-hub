@@ -21,7 +21,7 @@ Admin → Sales → **Quotes**. Who can see and answer is decided by the role (m
 - **Send the quote** takes an uploaded PDF (up to 50 MB) or a link (the Travefy proposal, https only), plus the total and a valid-until date. It moves the request to Quote ready. Sending again makes version 2, 3 and so on.
 - An uploaded PDF goes to the private Cloudflare R2 bucket under `quotes/`. It is opened through `/api/hub/quotes/proposals/{id}/file`, which gives a link that lasts five minutes to the advisor the quote is for and to the team, and to nobody else.
 - The Zoho panel says "not connected" when the site has no `ZOHO_*` values. Local test runs switch them off on purpose so tests never write to the real CRM.
-- The team gets a bell notification and an email on a new request, an advisor's message, an accept, a change request and a cancel. `QUOTE_STAFF_EMAILS` adds shared mailboxes.
+- On a new request, an advisor's message, an accept, a change request and a cancel, the team accounts get a bell notification, and the shared mailboxes in `QUOTE_STAFF_EMAILS` get the email. Team accounts are not emailed.
 
 ## Stages
 

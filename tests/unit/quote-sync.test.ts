@@ -153,10 +153,14 @@ describe("the advisor in Zoho when a quote is requested", () => {
 
   it("files an advisor with no agency under the shared independent Account", async () => {
     given(quote(), advisor({ company: null, is_independent: true }));
-    const calls = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Independent" }] }), json({ data: [{ id: "A-IND", Account_Name: "Independent Travel Consultant" }] }), converted("C7", "A-IND"), ...booking());
+    const calls = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Independent" }] }), json({ data: [{ id: "A-IND", Account_Name: "Independent Travel Consultant" }] }), ok("L1"), converted("C7", "A-IND"), ...booking());
     await syncQuote(1001);
 
     expect(calls[3].url).toContain("(Account_Name:equals:Independent Travel Consultant)");
+    // Zoho refuses an Account whose name differs from the Lead's company, so the Hub's own placeholder is replaced first.
+    expect(calls[4]).toMatchObject({ method: "PUT", url: "https://api.zoho.test/crm/v7/Leads/L1" });
+    expect((calls[4].body!.data as Record<string, unknown>[])[0]).toEqual({ Company: "Independent Travel Consultant" });
+    expect(calls[5].url).toContain("/Leads/L1/actions/convert");
     expect(dealBody(calls).Account_Name).toEqual({ id: "A-IND" });
   });
 

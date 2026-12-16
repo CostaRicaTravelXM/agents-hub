@@ -13,6 +13,8 @@ import { MAILPIT, PASSWORD, signIn, uniqueEmail } from "./helpers";
  */
 
 const ADMIN = "admin@travelxm.test";
+// The shared mailbox the team is emailed at: run with QUOTE_STAFF_EMAILS set to it.
+const MAILBOX = "quotes-desk@travelxm.test";
 const OFFER = "green-season-arenal";
 
 type Mail = { ID: string; Subject: string; To: { Address: string }[] };
@@ -128,7 +130,7 @@ test("a quote from request to accepted, with bell and email on every change", as
   expect(stored).toMatchObject({ agent_id: advisorId, status: "request", adults: 2, children: 2, start_date: start, end_date: end, source_kind: "offer", source_slug: OFFER, zoho_deal_id: null, staff_unread: true });
 
   // ---- The team is told: bell, email, and the request in Admin.
-  await waitForMail(ADMIN, /New quote request/);
+  await waitForMail(MAILBOX, /New quote request/);
   const staff = await session(browser, ADMIN);
   await staff.goto("/admin");
   await staff.getByRole("button", { name: /Notifications, \d+ not read/ }).first().click();
@@ -207,7 +209,7 @@ test("a quote from request to accepted, with bell and email on every change", as
   await advisor.getByRole("button", { name: "Send to TravelXM" }).click();
   await expect(advisor.getByText("Changes requested", { exact: true })).toBeVisible();
   await expect(advisor.getByRole("button", { name: "Accept quote" })).toHaveCount(0);
-  await waitForMail(ADMIN, /Changes requested/);
+  await waitForMail(MAILBOX, /Changes requested/);
 
   await staff.reload();
   await expect(staff.getByText("Changes requested", { exact: true }).first()).toBeVisible();
@@ -225,7 +227,7 @@ test("a quote from request to accepted, with bell and email on every change", as
   await advisor.getByRole("alertdialog").getByRole("button", { name: "Accept quote" }).click();
   await expect(advisor.getByText("Accepted", { exact: true })).toBeVisible();
   await expect(advisor.getByRole("button", { name: "Request changes" })).toHaveCount(0);
-  await waitForMail(ADMIN, /Quote accepted/);
+  await waitForMail(MAILBOX, /Quote accepted/);
 
   // ---- The team moves it on from Admin; the advisor is emailed again.
   await staff.reload();

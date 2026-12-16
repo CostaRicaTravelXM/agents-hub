@@ -93,7 +93,7 @@ export const env = {
   get zohoCrmWebUrl() {
     return (process.env.ZOHO_CRM_WEB_URL || "https://crm.zoho.com/crm").replace(/\/+$/, "");
   },
-  /** Extra addresses told about every quote request (a shared mailbox), on top of the team accounts whose role answers quotes. */
+  /** The shared mailboxes emailed about every quote request. Team accounts get the bell only. */
   get quoteStaffEmails() {
     return (process.env.QUOTE_STAFF_EMAILS ?? "")
       .split(/[,;\s]+/)

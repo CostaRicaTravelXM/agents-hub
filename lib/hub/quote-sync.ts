@@ -38,8 +38,10 @@ const failed = (message: string): ZohoResult<never> => ({ ok: false, reason: "ht
  * name, the shared one for advisors with no agency, or a new one with that
  * name. A name that only looks similar is never matched.
  */
+const isPlaceholderCompany = (company: string) => !company || company.toLowerCase() === INDEPENDENT_COMPANY.toLowerCase();
+
 async function resolveAccount(agency: string, advisorEmail: string): Promise<ZohoResult<{ id: string; created: boolean }>> {
-  const name = agency && agency.toLowerCase() !== INDEPENDENT_COMPANY.toLowerCase() ? agency : INDEPENDENT_ACCOUNT;
+  const name = isPlaceholderCompany(agency) ? INDEPENDENT_ACCOUNT : agency;
   const existing = await findAccountByName(name);
   if (!existing.ok) return existing;
   if (existing.data) return { ok: true, data: { id: existing.data.id, created: false } };
@@ -91,6 +93,13 @@ export async function ensureAdvisorContact(profile: AdvisorProfile, saved: Saved
   const agency = str(lead.data!.record.Company) || ownAgency;
   const account = await resolveAccount(agency, email);
   if (!account.ok) return account;
+  // Zoho only converts a Lead into an Account that carries the Lead's company name.
+  // "Independent" is a placeholder the Hub itself wrote (the field is mandatory), so
+  // it is replaced by the shared Account's name. A real company name is never changed.
+  if (isPlaceholderCompany(str(lead.data!.record.Company))) {
+    const renamed = await updateRecord("Leads", lead.data!.id, { Company: INDEPENDENT_ACCOUNT });
+    if (!renamed.ok) return failed(`The Lead could not be prepared for conversion: ${renamed.message}`);
+  }
   const converted = await convertLead(lead.data!.id, account.data.id);
   if (!converted.ok) return converted;
   if ("alreadyConverted" in converted.data) {
