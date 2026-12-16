@@ -21,7 +21,7 @@ export default async function AdminCourses() {
   const supabase = await createClient();
   const { data: courses } = await supabase
     .from("courses")
-    .select("id, title, slug, status, visibility, level, cover_key, updated_at, category:categories(name), modules(id), lessons(id), enrollments(id)")
+    .select("id, title, slug, status, visibility, level, cover_key, updated_at, category:categories(name), modules(count), lessons(count), enrollments(count)")
     .order("sort_order");
 
   return (
@@ -76,9 +76,9 @@ export default async function AdminCourses() {
                     </span>
                   </Td>
                   <Td>{c.visibility === "groups" ? <Badge tone="warning">Groups</Badge> : <Badge tone="neutral">Everyone</Badge>}</Td>
-                  <Td className="text-right tabular-nums">{c.modules.length}</Td>
-                  <Td className="text-right tabular-nums">{c.lessons.length}</Td>
-                  <Td className="text-right tabular-nums">{c.enrollments.length}</Td>
+                  <Td className="text-right tabular-nums">{c.modules[0]?.count ?? 0}</Td>
+                  <Td className="text-right tabular-nums">{c.lessons[0]?.count ?? 0}</Td>
+                  <Td className="text-right tabular-nums">{c.enrollments[0]?.count ?? 0}</Td>
                   <Td className="whitespace-nowrap text-muted">{formatDate(c.updated_at)}</Td>
                 </tr>
               );

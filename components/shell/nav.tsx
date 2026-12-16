@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ExternalLink, LayoutGrid, Settings2, UserRound } from "lucide-react";
@@ -58,34 +58,59 @@ export function SidebarNav({ showAdmin }: { showAdmin: boolean }) {
 }
 
 const tabClass =
-  "relative z-10 flex h-full w-full min-w-0 flex-col items-center justify-center gap-1 rounded-[24px] transition-[color,scale] duration-200 ease-standard active:scale-[.96]";
-const tabLabel = "max-w-full truncate px-0.5 font-ui text-[13px] leading-none font-semibold whitespace-nowrap max-[359px]:text-[12px]";
+  "relative z-10 flex h-full w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-pill px-1 transition-[color,scale] duration-200 ease-standard active:scale-[.96]";
+// leading-[1.35]: `truncate` clips at the line box, so a tighter line cuts the tail of g, p and y.
+const tabLabel = "max-w-full truncate font-ui text-[13px] leading-[1.35] font-semibold whitespace-nowrap max-[359px]:text-[12px]";
+/** Every tab is the same width: a fifth of the bar, whatever its label. */
+const tabItem = "min-w-0";
 const TAB_COUNT = 5;
+/** How far the white pill sits inside its tab, left and right. None: with equal tabs, "Learning" needs the full width. */
+const PILL_INSET = 0;
 
 function tabState(active: boolean) {
   return active ? "text-ink" : "text-white/80 hover:text-white";
 }
 
 /**
- * The white pill behind the active tab. It moves when a tab is tapped, before the page
- * has loaded: the edge in the direction of travel leaves first and the other follows,
- * so the pill stretches toward the new tab and settles there.
+ * The white pill behind the active tab. All tabs are the same width and the pill is measured
+ * from the tab it sits behind, so it is the same size on every tab. It moves when a tab is tapped, before
+ * the page has loaded: the edge in the direction of travel leaves first and the other
+ * follows, so the pill stretches toward the new tab and settles there.
  */
 function TabPill({ index }: { index: number }) {
+  const ref = useRef<HTMLSpanElement>(null);
   const [pill, setPill] = useState({ index, dir: 0 });
   // Adjusting state during render, React's pattern for state derived from a changing prop.
   if (pill.index !== index) setPill({ index, dir: pill.index < 0 || index < 0 ? 0 : index > pill.index ? 1 : -1 });
+  const [box, setBox] = useState<{ left: number; right: number; moved: boolean } | null>(null);
+
+  useEffect(() => {
+    const row = ref.current?.parentElement;
+    // The pill is the row's first child, so tab N is child N + 1.
+    const tab = index >= 0 ? (row?.children[index + 1] as HTMLElement | undefined) : undefined;
+    if (!row || !tab) return;
+    let first = true;
+    // Fires once on observe (before the first paint) and again whenever the bar or a label changes size.
+    const observer = new ResizeObserver(() => {
+      const next = { left: tab.offsetLeft + PILL_INSET, right: row.clientWidth - tab.offsetLeft - tab.offsetWidth + PILL_INSET };
+      // Only a change of tab glides; a resize or the first measure snaps into place.
+      setBox((prev) => (prev && prev.left === next.left && prev.right === next.right ? prev : { ...next, moved: first && prev !== null }));
+      first = false;
+    });
+    observer.observe(row);
+    observer.observe(tab);
+    return () => observer.disconnect();
+  }, [index]);
+
   const lead = "220ms var(--ease-standard)";
   const trail = "360ms var(--ease-standard) 60ms";
-  const transition = pill.dir > 0 ? `right ${lead}, left ${trail}` : pill.dir < 0 ? `left ${lead}, right ${trail}` : "none";
+  const glide = pill.dir > 0 ? `right ${lead}, left ${trail}` : pill.dir < 0 ? `left ${lead}, right ${trail}` : "none";
   const at = Math.max(index, 0);
-  return (
-    <span
-      aria-hidden
-      className={cn("absolute inset-y-0 rounded-[24px] bg-white", index < 0 && "opacity-0")}
-      style={{ left: `${(at * 100) / TAB_COUNT}%`, right: `${((TAB_COUNT - 1 - at) * 100) / TAB_COUNT}%`, transition }}
-    />
-  );
+  // Until it is measured (the server's HTML), an even fifth of the bar is close enough.
+  const style = box
+    ? { left: box.left, right: box.right, transition: box.moved ? glide : "none" }
+    : { left: `calc(${(at * 100) / TAB_COUNT}% + ${PILL_INSET}px)`, right: `calc(${((TAB_COUNT - 1 - at) * 100) / TAB_COUNT}% + ${PILL_INSET}px)`, transition: "none" };
+  return <span ref={ref} aria-hidden className={cn("absolute inset-y-0 rounded-pill bg-white", index < 0 && "opacity-0")} style={style} />;
 }
 
 /**
@@ -121,14 +146,15 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
   return (
     <nav
       aria-label="Main"
-      className="xm-on-dark fixed inset-x-2 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-[520px] rounded-[28px] bg-ink p-1 shadow-raised sm:inset-x-3 lg:hidden"
+      className="xm-on-dark fixed inset-x-2 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-[520px] rounded-pill bg-ink px-1.5 py-2 shadow-raised sm:inset-x-3 lg:hidden"
     >
-      <ul className="relative grid h-(--tabbar-h) grid-cols-5">
+      {/* The padding above grew by 4px a side, so the row gives 8px back and the bar keeps its height. */}
+      <ul className="relative grid h-[calc(var(--tabbar-h)-8px)] grid-cols-5">
         <TabPill index={shown} />
         {tabs.map((item, i) => {
           const Icon = item.icon;
           return (
-            <li key={item.id} className="min-w-0">
+            <li key={item.id} className={tabItem}>
               <Link href={item.href} onClick={tap(i)} aria-current={routeIndex === i ? "page" : undefined} className={cn(tabClass, tabState(shown === i))}>
                 <Icon aria-hidden className="size-[22px] shrink-0 stroke-[1.75]" />
                 <span className={tabLabel}>{item.tabLabel ?? item.label}</span>
@@ -136,7 +162,7 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
             </li>
           );
         })}
-        <li className="min-w-0">
+        <li className={tabItem}>
           <MoreSheet showAdmin={showAdmin}>
             <button type="button" aria-haspopup="dialog" className={cn(tabClass, tabState(shown === moreIndex))}>
               <LayoutGrid aria-hidden className="size-[22px] shrink-0 stroke-[1.75]" />
@@ -144,7 +170,7 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
             </button>
           </MoreSheet>
         </li>
-        <li className="min-w-0">
+        <li className={tabItem}>
           <Link
             href={profile.href}
             onClick={tap(profileIndex)}

@@ -11,6 +11,8 @@ const PROTECTED = [
   "/certificates",
   "/fam-trips",
   "/offers",
+  "/quotes",
+  "/notifications",
   "/books",
   "/read",
   "/marketing",

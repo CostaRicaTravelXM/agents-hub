@@ -155,6 +155,15 @@ export default async function FamTripPage({ params }: PageProps<"/fam-trips/[slu
             </div>
           </DetailSection>
         ) : null}
+        <DetailSection title="A trip like this for your clients">
+          <p className="xm-body-sm md:text-[18px]">
+            Want this route for a client or a group of your own?{" "}
+            <Link href={`/quotes/new?fam=${trip.slug}`} className="xm-link font-semibold">
+              Request a quote
+            </Link>{" "}
+            and our team will build it for you.
+          </p>
+        </DetailSection>
       </DetailLayout>
       <StickyCta>{cta}</StickyCta>
     </article>

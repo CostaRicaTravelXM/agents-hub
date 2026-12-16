@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Viewer } from "@/lib/auth";
 import { isStaff } from "@/lib/auth";
 import { LogoBadge, Wordmark } from "@/components/brand";
+import { BellSlot } from "@/components/shell/bell-slot";
 import { BottomTabs, SidebarNav } from "@/components/shell/nav";
 import { ProfileBanner } from "@/components/shell/profile-banner";
 import { UserMenu } from "@/components/shell/user-menu";
@@ -36,6 +37,10 @@ export function AppShell({ viewer, children }: { viewer: Viewer; children: React
       </aside>
 
       <div className="min-w-0">
+        {/* The bell floats top right on every page, over the page's own top padding. */}
+        <div className="fixed top-[calc(12px+env(safe-area-inset-top))] right-3 z-40 md:right-5">
+          <BellSlot userId={viewer.id} />
+        </div>
         {!staff && !viewer.profileCompleted ? <ProfileBanner /> : null}
         <main id="main" className="pb-[calc(84px+env(safe-area-inset-bottom)+24px)] lg:pb-16">
           {children}

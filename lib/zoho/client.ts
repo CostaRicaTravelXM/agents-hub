@@ -1,6 +1,6 @@
 import "server-only";
 import { env } from "@/lib/env";
-import type { ZohoModule, ZohoRecord } from "@/lib/zoho/fields";
+import type { ZohoModule, ZohoNoteModule, ZohoRecord } from "@/lib/zoho/fields";
 
 /**
  * Zoho CRM REST API (v7), called straight from the Hub.
@@ -235,7 +235,7 @@ export async function updateRecordLenient(module: ZohoModule, id: string, record
 }
 
 /** Adds tags without touching the ones the record already has. */
-export async function addTags(module: ZohoModule, id: string, tags: string[]): Promise<ZohoResult<true>> {
+export async function addTags(module: ZohoNoteModule, id: string, tags: string[]): Promise<ZohoResult<true>> {
   if (!tags.length) return { ok: true, data: true };
   const res = await call<{ data?: RowResult[] }>("POST", `/${module}/${encodeURIComponent(id)}/actions/add_tags`, {
     tags: tags.map((name) => ({ name })),
@@ -297,11 +297,70 @@ export async function createAccount(record: ZohoRecord): Promise<ZohoResult<{ id
   return checked.ok ? fail("http", "Zoho did not return the account id") : checked;
 }
 
-export async function addNote(module: ZohoModule, id: string, title: string, content: string): Promise<ZohoResult<true>> {
+export async function addNote(module: ZohoNoteModule, id: string, title: string, content: string): Promise<ZohoResult<true>> {
   const res = await call<{ data?: RowResult[] }>("POST", `/${module}/${encodeURIComponent(id)}/Notes`, {
     data: [{ Note_Title: title, Note_Content: content }],
   });
   if (!res.ok) return res;
   const row = firstRow(res.data);
   return row.ok ? { ok: true, data: true } : row;
+}
+
+/* ------------------------------------------------------------------ Lead conversion and Bookings (Deals) */
+
+type ConvertRow = RowResult & { details?: RowResult["details"] & { Contacts?: { id?: string } | string | null; Accounts?: { id?: string } | string | null } };
+const idOf = (v: { id?: string } | string | null | undefined) => (typeof v === "string" ? v : (v?.id ?? null));
+
+export type ConvertedLead = { contactId: string; accountId: string | null } | { alreadyConverted: true };
+
+/**
+ * Converts a Lead into a Contact under an Account that already exists. No
+ * Booking is made here, and the Account keeps its own details ("overwrite"
+ * off). A Lead someone converted in the meantime answers `alreadyConverted`,
+ * and the caller looks the Contact up by email instead.
+ */
+export async function convertLead(leadId: string, accountId: string): Promise<ZohoResult<ConvertedLead>> {
+  const res = await call<{ data?: ConvertRow[] }>("POST", `/Leads/${encodeURIComponent(leadId)}/actions/convert`, {
+    data: [{ overwrite: false, notify_lead_owner: false, notify_new_entity_owner: false, Accounts: { id: accountId } }],
+  });
+  const row = (res.ok ? res.data : (res.body as { data?: ConvertRow[] } | null | undefined))?.data?.[0];
+  if (row?.code === "ID_ALREADY_CONVERTED") return { ok: true, data: { alreadyConverted: true } };
+  if (!res.ok) return res;
+  const contactId = idOf(row?.details?.Contacts);
+  if (row?.status !== "success" || !contactId) return fail("http", `Zoho did not convert the Lead: ${row?.code ?? ""} ${row?.message ?? ""}`.trim());
+  return { ok: true, data: { contactId, accountId: idOf(row.details?.Accounts) ?? accountId } };
+}
+
+/** Creates a Booking. Zoho's own rules run (they number the Booking). */
+export async function createDeal(record: ZohoRecord): Promise<ZohoResult<{ id: string }>> {
+  const res = await call<{ data?: RowResult[] }>("POST", "/Deals", { data: [record], trigger: ["workflow"] });
+  if (!res.ok) return res;
+  const row = firstRow(res.data);
+  if (!row.ok) return row;
+  return row.data.details?.id ? { ok: true, data: { id: row.data.details.id } } : fail("http", "Zoho did not return the Booking id");
+}
+
+/** Changes fields of a Booking. Never send Deal_Name: Zoho's numbering rule would add the number again. */
+export async function updateDeal(id: string, record: ZohoRecord): Promise<ZohoResult<true>> {
+  if ("Deal_Name" in record) return fail("http", "A Booking is never renamed from the Hub");
+  const res = await call<{ data?: RowResult[] }>("PUT", `/Deals/${encodeURIComponent(id)}`, { data: [record], trigger: ["workflow"] });
+  if (!res.ok) return res;
+  const row = firstRow(res.data);
+  return row.ok ? { ok: true, data: true } : row;
+}
+
+export type DealState = { id: string; stage: string; number: string; name: string; amount: number | null };
+
+/** Stage, number and name of up to 100 Bookings. One that was deleted in Zoho is simply not in the answer. */
+export async function getDeals(ids: string[]): Promise<ZohoResult<DealState[]>> {
+  const wanted = ids.filter((id) => /^\d{5,25}$/.test(id)).slice(0, 100);
+  if (!wanted.length) return { ok: true, data: [] };
+  const res = await call<{ data?: Record<string, unknown>[] }>("GET", `/Deals?ids=${wanted.join(",")}&fields=Stage,Deal_Number,Deal_Name,Amount&per_page=200`);
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    data: (res.data?.data ?? [])
+      .filter((row) => typeof row.id === "string")
+      .map((row) => ({ id: row.id as string, stage: text(row.Stage), number: text(row.Deal_Number), name: text(row.Deal_Name), amount: typeof row.Amount === "number" ? row.Amount : null })),
+  };
 }

@@ -28,6 +28,8 @@ export const LEAD_SOURCES = {
 } as const;
 
 export type ZohoModule = "Leads" | "Contacts";
+/** Modules a note or a tag can be written on. */
+export type ZohoNoteModule = ZohoModule | "Deals";
 export type ZohoRecord = Record<string, unknown>;
 
 export type LeadInput = {
@@ -78,3 +80,86 @@ export const LEAD_STATUS_VERIFIED = "Verified";
 export const LEAD_STATUSES_BEFORE_VERIFIED = ["", "-None-", "New", "Not Contacted", "Verification Pending"];
 
 export const HOST_AGENCY_ACCOUNT = { field: "Partner_Type", value: "Host Agency", status: "Pending Verification" } as const;
+
+/* ------------------------------------------------------------------ Bookings (the Deals module) */
+
+/** Written on every Booking that came from a Hub quote request. */
+export const QUOTE_TAG = "Agents Hub";
+/** The Bookings "Source" picklist (API name Origin): "From Form" or "Manually". */
+export const DEAL_ORIGIN_FORM = "From Form";
+/** The Account advisors with no agency of their own are filed under. */
+export const INDEPENDENT_ACCOUNT = "Independent Travel Consultant";
+
+const DEAL_PURPOSES = new Set([
+  "Destination Wedding", "Bucket-list Trip", "Honeymoon", "Vow Renewal", "Anniversary", "Wellness Retreat", "Birthday Celebration",
+  "Bachelor Party", "Bachelorette Party", "Girls\u0027 Getaway", "Guys\u0027 Trip", "Graduation Trip", "Sorority Trip", "Fraternity Trip", "Other",
+]);
+
+/** The picklists run 0/1 to 9 and then "10+". */
+const upTo9 = (n: number) => (n >= 10 ? "10+" : String(n));
+
+export type DealInput = {
+  title: string;
+  stage: string;
+  contactId: string;
+  accountId: string | null;
+  ownerId?: string | null;
+  destination: string;
+  startDate: string | null;
+  endDate: string | null;
+  flexibleDates: boolean;
+  adults: number;
+  children: number;
+  budgetPerPerson: number | null;
+  departureCity: string | null;
+  purpose: string | null;
+  rooms: number | null;
+  interests: string | null;
+  notes: string | null;
+  sourceTitle: string | null;
+  hubUrl: string;
+};
+
+/**
+ * A Booking from a quote request. API names read from this CRM on 2026-12-16.
+ * The name goes without a number: a rule in Zoho puts "Booking-0000" in front.
+ */
+export function buildZohoDeal(q: DealInput): ZohoRecord {
+  const costaRica = /^costa rica$/i.test(q.destination.trim());
+  const description = [
+    "Requested in the TravelXM Agents Hub.",
+    q.sourceTitle ? `From the page: ${q.sourceTitle}` : null,
+    q.flexibleDates ? "Dates are flexible." : null,
+    !q.startDate ? "No dates chosen yet." : null,
+    q.rooms && q.rooms > 5 ? `Rooms: ${q.rooms}` : null,
+    q.notes ? `\n${q.notes}` : null,
+    `\nConversation: ${q.hubUrl}`,
+  ].filter(Boolean).join("\n");
+  const record: ZohoRecord = {
+    Deal_Name: q.title.trim().slice(0, 110),
+    Stage: q.stage,
+    Contact_Name: { id: q.contactId },
+    Origin: DEAL_ORIGIN_FORM,
+    Destination_Country: costaRica ? "Costa Rica" : "Other",
+    Number_of_Travelers: upTo9(q.adults + q.children),
+    Number_of_Travelers_under_14: upTo9(q.children),
+    Description: description.slice(0, 30000),
+  };
+  if (q.accountId) record.Account_Name = { id: q.accountId };
+  if (q.ownerId) record.Owner = { id: q.ownerId };
+  if (!costaRica) record.Other_Destination_Country = q.destination.trim().slice(0, 100);
+  if (q.startDate) record.Check_in = q.startDate;
+  if (q.endDate) record.Check_out = q.endDate;
+  if (q.budgetPerPerson != null) record.Budget_per_person = q.budgetPerPerson;
+  if (q.departureCity) record.Departure_City = q.departureCity.slice(0, 100);
+  if (q.purpose) {
+    if (DEAL_PURPOSES.has(q.purpose)) record.Purpose = q.purpose;
+    else {
+      record.Purpose = "Other";
+      record.Other_Trip_Purpose = q.purpose.slice(0, 100);
+    }
+  }
+  if (q.rooms && q.rooms >= 1 && q.rooms <= 5) record.Number_of_rooms_h = String(q.rooms);
+  if (q.interests) record.Other_excursions = q.interests.slice(0, 2000);
+  return record;
+}

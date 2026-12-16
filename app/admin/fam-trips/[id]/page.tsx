@@ -20,7 +20,7 @@ export default async function EditFamTripsPage({ params }: PageProps<"/admin/fam
   const supabase = await createClient();
   const [{ data: item }, { data: groups }, { data: picked }] = await Promise.all([
     supabase.from("hub_fam_trips").select("*").eq("id", id).maybeSingle(),
-    supabase.from("groups").select("id, name, group_members(user_id)").order("name"),
+    supabase.from("groups").select("id, name, group_members(count)").order("name"),
     supabase.from("hub_fam_trip_groups").select("group_id").eq("fam_trip_id", id),
   ]);
   if (!item) notFound();
@@ -48,7 +48,7 @@ export default async function EditFamTripsPage({ params }: PageProps<"/admin/fam
         <ViewOnly>
           <FamTripForm
             item={item}
-            groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members.length }))}
+            groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members[0]?.count ?? 0 }))}
             groupIds={(picked ?? []).map((p) => p.group_id)}
           />
         </ViewOnly>

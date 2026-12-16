@@ -8,7 +8,7 @@ test("mobile app shell: no top bar, five tabs, the More sheet and the course con
   await signIn(page, "agent@travelxm.test");
   const tabs = page.getByRole("navigation", { name: "Main" });
   await expect(page.getByRole("banner")).toHaveCount(0);
-  for (const label of ["Home", "Learning", "Trips", "Profile"]) {
+  for (const label of ["Home", "Learn", "Trips", "Profile"]) {
     await expect(tabs.getByRole("link", { name: label })).toBeVisible();
   }
   const more = tabs.getByRole("button", { name: "More" });
@@ -28,7 +28,7 @@ test("mobile app shell: no top bar, five tabs, the More sheet and the course con
   await expect(page).toHaveURL(/\/books/);
   await expect(sheet).toBeHidden();
 
-  await tabs.getByRole("link", { name: "Learning" }).click();
+  await tabs.getByRole("link", { name: "Learn" }).click();
   await expect(page.getByRole("heading", { name: "Masterclasses", exact: true })).toBeVisible();
   await page.getByRole("navigation", { name: "Learning" }).getByRole("link", { name: "Progress" }).click();
   await expect(page.getByRole("heading", { name: "Progress", exact: true })).toBeVisible();

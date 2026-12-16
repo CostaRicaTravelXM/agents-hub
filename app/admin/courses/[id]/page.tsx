@@ -103,7 +103,7 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
     body = <StructureEditor courseId={course.id} initial={modules} />;
   } else if (tab === "access") {
     const [{ data: groups }, { data: assigned }] = await Promise.all([
-      supabase.from("groups").select("id, name, group_members(user_id)").order("name"),
+      supabase.from("groups").select("id, name, group_members(count)").order("name"),
       supabase.from("course_groups").select("group_id").eq("course_id", course.id),
     ]);
     body = (
@@ -112,7 +112,7 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
           courseId={course.id}
           status={course.status}
           visibility={course.visibility}
-          groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members.length }))}
+          groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members[0]?.count ?? 0 }))}
           selected={(assigned ?? []).map((a) => a.group_id)}
           lessonCount={lessonCount}
         />

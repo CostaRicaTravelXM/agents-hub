@@ -5,6 +5,7 @@ import {
   FolderOpen,
   GraduationCap,
   House,
+  MessagesSquare,
   PlaneTakeoff,
   UserRound,
   Wrench,
@@ -17,7 +18,7 @@ import {
  * here and it appears everywhere.
  */
 export type HubNavItem = {
-  id: "home" | "learning" | "fam" | "offers" | "books" | "marketing" | "tools" | "profile";
+  id: "home" | "learning" | "fam" | "offers" | "quotes" | "books" | "marketing" | "tools" | "profile";
   href: string;
   label: string;
   /** One plain sentence under the label on Home and in the More sheet. */
@@ -41,6 +42,8 @@ const ITEMS: HubNavItem[] = [
     id: "learning",
     href: "/courses",
     label: "Learning",
+    // Five equal tabs leave no room for the full word on a phone.
+    tabLabel: "Learn",
     description: "Masterclasses and your certificates.",
     icon: GraduationCap,
     match: ["/courses", "/learn", "/progress", "/certificates", "/resources"],
@@ -49,6 +52,7 @@ const ITEMS: HubNavItem[] = [
   },
   { id: "fam", href: "/fam-trips", label: "FAM Trips", tabLabel: "Trips", description: "Come and see Costa Rica with us.", icon: PlaneTakeoff, countNoun: ["trip", "trips"], mobile: "tab" },
   { id: "offers", href: "/offers", label: "Current Offers", description: "Deals you can sell right now.", icon: BadgePercent, countNoun: ["offer", "offers"], mobile: "more" },
+  { id: "quotes", href: "/quotes", label: "Quotes", description: "Ask for a quote and follow it with our team.", icon: MessagesSquare, mobile: "more" },
   { id: "books", href: "/books", label: "Books", description: "Guides to read page by page.", icon: BookOpen, match: ["/books", "/read"], countNoun: ["book", "books"], mobile: "more" },
   { id: "marketing", href: "/marketing", label: "Marketing Assets", description: "Photos, videos and materials for your clients.", icon: FolderOpen, mobile: "more" },
   { id: "tools", href: "/tools", label: "Tools", description: "Small helpers for your work with clients.", icon: Wrench, countNoun: ["tool", "tools"], mobile: "more" },
@@ -83,6 +87,7 @@ export const MODULE_TINT: Record<HubNavItem["id"], string> = {
   learning: "bg-lime/20",
   fam: "bg-turquoise/15",
   offers: "bg-sunset/20",
+  quotes: "bg-turquoise/15",
   books: "bg-toucan/30",
   marketing: "bg-rose/15",
   tools: "bg-lime/20",

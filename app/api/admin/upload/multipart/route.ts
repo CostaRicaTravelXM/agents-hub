@@ -5,7 +5,7 @@ import { canUpload } from "@/lib/permissions";
 import { abortMultipart, completeMultipart, createMultipart, deleteObject, objectSize, signedPartUrls } from "@/lib/storage";
 import { UPLOAD_RULES, isUploadKey, partSize, uploadDestination } from "@/lib/media";
 
-const kind = z.enum(["video", "document", "image"]);
+const kind = z.enum(["video", "document", "image", "quote"]);
 const uploadId = z.string().min(1).max(1024);
 
 const body = z.discriminatedUnion("action", [

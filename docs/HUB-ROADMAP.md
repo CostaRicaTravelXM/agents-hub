@@ -78,6 +78,16 @@ No feature code beyond storing the channel.
 
 The core of the meeting: replace "email Bruce, then someone types it into the CRM" with a request that enters the system by itself.
 
+> **Status, 16 December 2026: built, tested locally, not deployed.** See `docs/QUOTES.md` and `docs/NOTIFICATIONS.md`. What was built differs from the plan below in these points:
+>
+> - The request becomes a **Booking (Deal)** linked to the advisor's Contact and Account; a Lead is converted once. The CRM decision in 2.3 is settled.
+> - A completed profile is required to ask for a quote.
+> - Replies happen **in the Hub**, not by email: a conversation on each request, with a bell notification and an email on every change.
+> - Stages are the nine of the Bookings pipeline, kept in step with Zoho both ways, not three states.
+> - The table is `hub_quote_requests`; the reference shown is Zoho's Booking number.
+> - The request button is on offers and FAM trips. Books and brochures do not have it yet.
+> - Not built: drafts saved while typing, and 2.4 (staff raising a request for an advisor).
+
 ### 2.1 The request
 
 - **New module "Request a quote"** in the Hub nav. A short form: destination or trip type, dates, number of travellers, budget (optional) and a free message. A request with only the message filled is accepted. Fields accept "Not decided yet".

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   BadgePercent,
+  Bell,
   BookMarked,
   BookOpen,
   ChartNoAxesCombined,
@@ -14,6 +15,7 @@ import {
   KeyRound,
   Link2,
   MailCheck,
+  MessagesSquare,
   Menu as MenuIcon,
   PlaneTakeoff,
   ShieldCheck,
@@ -54,6 +56,13 @@ const groups: Group[] = [
       { href: "/admin/groups", label: "Groups", area: "groups", icon: Users },
       { href: "/admin/team", label: "Team", icon: ShieldCheck },
       { href: "/admin/roles", label: "Roles", icon: KeyRound },
+    ],
+  },
+  {
+    label: "Sales",
+    items: [
+      { href: "/admin/quotes", label: "Quotes", area: "quotes", icon: MessagesSquare },
+      { href: "/admin/notifications", label: "Notifications", area: "notifications", icon: Bell },
     ],
   },
   {

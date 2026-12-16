@@ -4,7 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 
 function localEnv() {
   const env = readFileSync(".env.local", "utf8");
-  return (name: string) => env.match(new RegExp(`^${name}=(.*?)\r?$`, "m"))?.[1] ?? "";
+  // A value set for this run wins, so the tests follow the app when the local stack runs on other ports.
+  return (name: string) => process.env[name] ?? env.match(new RegExp(`^${name}=(.*?)\r?$`, "m"))?.[1] ?? "";
 }
 
 /** Sets up rows a test needs against the local stack. Next reads these values from the same file. */

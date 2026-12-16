@@ -3,6 +3,7 @@ import { requireStaff, isAdmin } from "@/lib/auth";
 import { PermissionsProvider } from "@/components/admin/permissions";
 import { LogoBadge, Wordmark } from "@/components/brand";
 import { AdminMobileNav, AdminSidebarNav } from "@/components/admin/admin-nav";
+import { BellSlot } from "@/components/shell/bell-slot";
 import { UserMenu } from "@/components/shell/user-menu";
 import { Badge } from "@/components/ui/surface";
 
@@ -34,8 +35,14 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             <AdminMobileNav isAdmin={admin} permissions={viewer.permissions} />
             <Wordmark />
           </div>
-          <Badge tone="inverse">Admin</Badge>
+          <div className="flex items-center gap-3">
+            <Badge tone="inverse">Admin</Badge>
+            <BellSlot userId={viewer.id} className="size-11 shadow-none" />
+          </div>
         </header>
+        <div className="fixed top-3 right-5 z-40 hidden lg:block">
+          <BellSlot userId={viewer.id} />
+        </div>
         <main id="main" className="px-4 pt-6 pb-20 md:px-8 md:pt-10 xl:px-12">
           <div className="mx-auto max-w-[1280px]">
             <PermissionsProvider permissions={viewer.permissions}>{children}</PermissionsProvider>

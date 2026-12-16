@@ -89,6 +89,22 @@ export const env = {
     if (!bucket || !publicUrl || !endpoint || !accessKeyId || !secretAccessKey) return undefined;
     return { bucket, publicUrl: publicUrl.replace(/\/+$/, ""), endpoint: endpoint.replace(/\/+$/, ""), accessKeyId, secretAccessKey };
   },
+  /** Where "Open in Zoho CRM" links point. Set it to .../crm/org<number> if the team uses more than one Zoho organisation. */
+  get zohoCrmWebUrl() {
+    return (process.env.ZOHO_CRM_WEB_URL || "https://crm.zoho.com/crm").replace(/\/+$/, "");
+  },
+  /** Extra addresses told about every quote request (a shared mailbox), on top of the team accounts whose role answers quotes. */
+  get quoteStaffEmails() {
+    return (process.env.QUOTE_STAFF_EMAILS ?? "")
+      .split(/[,;\s]+/)
+      .map((v) => v.trim().toLowerCase())
+      .filter((v) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v));
+  },
+  /** How many announcement emails one run of the queue may send, to stay under the mailbox limit. */
+  get announcementBatch() {
+    const n = Number(process.env.HUB_ANNOUNCEMENT_BATCH);
+    return Number.isFinite(n) && n > 0 ? Math.min(Math.floor(n), 500) : 40;
+  },
   /** Vercel sends this as a bearer token when it calls /api/cron/*. Unset: the job refuses to run. */
   get cronSecret() {
     return process.env.CRON_SECRET || undefined;

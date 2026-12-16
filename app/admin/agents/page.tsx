@@ -7,6 +7,7 @@ import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
 import { InviteAgent } from "@/components/admin/invite-agent";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, ProgressBar } from "@/components/ui/surface";
+import { Pagination, pageFrom, pageRange, searchTerm } from "@/components/ui/pagination";
 import { cn, formatCompactDuration, formatDate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Agents" };
@@ -20,18 +21,19 @@ const ROLES = [
 export default async function AgentsPage({ searchParams }: PageProps<"/admin/agents">) {
   const viewer = await requirePermission("agents");
   const sp = await searchParams;
-  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 80) : "";
+  const q = searchTerm(sp.q);
+  const page = pageFrom(sp.page);
+  const [from, to] = pageRange(page);
   const role = ROLES.some((r) => r.id === sp.role) ? String(sp.role) : "agent";
   const supabase = await createClient();
 
-  let query = supabase.from("agent_summary").select("*").order("last_activity_at", { ascending: false, nullsFirst: false }).limit(200);
+  let query = supabase.from("agent_summary").select("*", { count: "exact" }).order("last_activity_at", { ascending: false, nullsFirst: false }).order("id");
   if (role === "agent") query = query.eq("role", "agent");
   if (role === "staff") query = query.in("role", ["admin", "content_manager"]);
   if (q) {
-    const safe = q.replace(/[,()%*\\]/g, " ");
-    query = query.or(`full_name.ilike.%${safe}%,email.ilike.%${safe}%,company.ilike.%${safe}%,country.ilike.%${safe}%`);
+    query = query.or(`full_name.ilike.%${q}%,email.ilike.%${q}%,company.ilike.%${q}%,country.ilike.%${q}%`);
   }
-  const { data: people } = await query;
+  const { data: people, count } = await query.range(from, to);
 
   return (
     <>
@@ -128,6 +130,7 @@ export default async function AgentsPage({ searchParams }: PageProps<"/admin/age
       ) : (
         <EmptyState title={q ? "No one matches" : "No agents yet"} body={q ? "Try another name, email or agency." : "Agents appear here as soon as they register."} />
       )}
+      <Pagination base="/admin/agents" params={{ role: role === "agent" ? undefined : role, q: q || undefined }} page={page} total={count ?? 0} noun={["person", "people"]} />
     </>
   );
 }

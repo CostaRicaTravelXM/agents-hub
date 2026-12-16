@@ -95,7 +95,10 @@ export type Database = {
           submitted_at: string | null
           updated_at: string
           user_id: string
+          zoho_account_id: string | null
+          zoho_contact_id: string | null
           zoho_module: string | null
+          zoho_owner_id: string | null
           zoho_record_id: string | null
         }
         Insert: {
@@ -116,7 +119,10 @@ export type Database = {
           submitted_at?: string | null
           updated_at?: string
           user_id: string
+          zoho_account_id?: string | null
+          zoho_contact_id?: string | null
           zoho_module?: string | null
+          zoho_owner_id?: string | null
           zoho_record_id?: string | null
         }
         Update: {
@@ -137,7 +143,10 @@ export type Database = {
           submitted_at?: string | null
           updated_at?: string
           user_id?: string
+          zoho_account_id?: string | null
+          zoho_contact_id?: string | null
           zoho_module?: string | null
+          zoho_owner_id?: string | null
           zoho_record_id?: string | null
         }
         Relationships: [
@@ -895,6 +904,63 @@ export type Database = {
         }
         Relationships: []
       }
+      hub_broadcasts: {
+        Row: {
+          audience: string
+          body: string
+          created_at: string
+          created_by: string | null
+          email_count: number
+          group_ids: string[]
+          href: string | null
+          id: string
+          recipient_count: number
+          send_email: boolean
+          title: string
+        }
+        Insert: {
+          audience: string
+          body: string
+          created_at?: string
+          created_by?: string | null
+          email_count?: number
+          group_ids?: string[]
+          href?: string | null
+          id?: string
+          recipient_count?: number
+          send_email?: boolean
+          title: string
+        }
+        Update: {
+          audience?: string
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          email_count?: number
+          group_ids?: string[]
+          href?: string | null
+          id?: string
+          recipient_count?: number
+          send_email?: boolean
+          title?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_broadcasts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_broadcasts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       hub_campaign_claims: {
         Row: {
           campaign: string
@@ -1025,6 +1091,83 @@ export type Database = {
             foreignKeyName: "hub_crm_leads_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_email_outbox: {
+        Row: {
+          attempts: number
+          broadcast_id: string | null
+          claimed_at: string | null
+          created_at: string
+          id: number
+          kind: string
+          last_error: string | null
+          payload: Json
+          sent_at: string | null
+          status: string
+          subject: string
+          to_email: string
+          user_id: string | null
+        }
+        Insert: {
+          attempts?: number
+          broadcast_id?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          id?: number
+          kind: string
+          last_error?: string | null
+          payload?: Json
+          sent_at?: string | null
+          status?: string
+          subject: string
+          to_email: string
+          user_id?: string | null
+        }
+        Update: {
+          attempts?: number
+          broadcast_id?: string | null
+          claimed_at?: string | null
+          created_at?: string
+          id?: number
+          kind?: string
+          last_error?: string | null
+          payload?: Json
+          sent_at?: string | null
+          status?: string
+          subject?: string
+          to_email?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_email_outbox_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "hub_broadcast_list"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_email_outbox_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "hub_broadcasts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_email_outbox_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_email_outbox_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
@@ -1168,6 +1311,107 @@ export type Database = {
         }
         Relationships: []
       }
+      hub_notification_prefs: {
+        Row: {
+          announcement_emails: boolean
+          unsubscribe_token: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          announcement_emails?: boolean
+          unsubscribe_token?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          announcement_emails?: boolean
+          unsubscribe_token?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_notification_prefs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_notification_prefs_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: true
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_notifications: {
+        Row: {
+          body: string | null
+          broadcast_id: string | null
+          created_at: string
+          href: string | null
+          id: number
+          kind: string
+          read_at: string | null
+          title: string
+          user_id: string
+        }
+        Insert: {
+          body?: string | null
+          broadcast_id?: string | null
+          created_at?: string
+          href?: string | null
+          id?: number
+          kind: string
+          read_at?: string | null
+          title: string
+          user_id: string
+        }
+        Update: {
+          body?: string | null
+          broadcast_id?: string | null
+          created_at?: string
+          href?: string | null
+          id?: number
+          kind?: string
+          read_at?: string | null
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_notifications_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "hub_broadcast_list"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_notifications_broadcast_id_fkey"
+            columns: ["broadcast_id"]
+            isOneToOne: false
+            referencedRelation: "hub_broadcasts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_notifications_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       hub_offers: {
         Row: {
           body: Json | null
@@ -1230,6 +1474,286 @@ export type Database = {
           valid_until?: string | null
         }
         Relationships: []
+      }
+      hub_quote_messages: {
+        Row: {
+          body: string
+          created_at: string
+          crm_note_added: boolean
+          from_staff: boolean
+          id: number
+          kind: string
+          quote_id: number
+          sender_id: string | null
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          crm_note_added?: boolean
+          from_staff?: boolean
+          id?: number
+          kind?: string
+          quote_id: number
+          sender_id?: string | null
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          crm_note_added?: boolean
+          from_staff?: boolean
+          id?: number
+          kind?: string
+          quote_id?: number
+          sender_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_quote_messages_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "hub_quote_list"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_messages_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "hub_quote_requests"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_messages_sender_id_fkey"
+            columns: ["sender_id"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_messages_sender_id_fkey"
+            columns: ["sender_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_quote_proposals: {
+        Row: {
+          created_at: string
+          created_by: string | null
+          external_id: string | null
+          file_name: string | null
+          file_path: string | null
+          file_size: number | null
+          id: number
+          note: string | null
+          provider: string
+          quote_id: number
+          total_price: number | null
+          url: string | null
+          valid_until: string | null
+          version: number
+        }
+        Insert: {
+          created_at?: string
+          created_by?: string | null
+          external_id?: string | null
+          file_name?: string | null
+          file_path?: string | null
+          file_size?: number | null
+          id?: number
+          note?: string | null
+          provider?: string
+          quote_id: number
+          total_price?: number | null
+          url?: string | null
+          valid_until?: string | null
+          version: number
+        }
+        Update: {
+          created_at?: string
+          created_by?: string | null
+          external_id?: string | null
+          file_name?: string | null
+          file_path?: string | null
+          file_size?: number | null
+          id?: number
+          note?: string | null
+          provider?: string
+          quote_id?: number
+          total_price?: number | null
+          url?: string | null
+          valid_until?: string | null
+          version?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_quote_proposals_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_proposals_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_proposals_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "hub_quote_list"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_proposals_quote_id_fkey"
+            columns: ["quote_id"]
+            isOneToOne: false
+            referencedRelation: "hub_quote_requests"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_quote_requests: {
+        Row: {
+          adults: number
+          agent_id: string
+          agent_unread: boolean
+          budget_per_person: number | null
+          children: number
+          client_key: string
+          created_at: string
+          crm_attempts: number
+          crm_claimed_at: string | null
+          crm_notice: string | null
+          crm_request_note_added: boolean
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          crm_tagged: boolean
+          departure_city: string | null
+          destination: string
+          end_date: string | null
+          flexible_dates: boolean
+          id: number
+          interests: string | null
+          last_activity_at: string
+          notes: string | null
+          purpose: string | null
+          rooms: number | null
+          source_kind: string | null
+          source_slug: string | null
+          source_title: string | null
+          staff_unread: boolean
+          stage_push_pending: boolean
+          start_date: string | null
+          status: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at: string
+          title: string
+          updated_at: string
+          zoho_checked_at: string | null
+          zoho_deal_id: string | null
+          zoho_deal_name: string | null
+          zoho_deal_number: string | null
+        }
+        Insert: {
+          adults: number
+          agent_id: string
+          agent_unread?: boolean
+          budget_per_person?: number | null
+          children?: number
+          client_key: string
+          created_at?: string
+          crm_attempts?: number
+          crm_claimed_at?: string | null
+          crm_notice?: string | null
+          crm_request_note_added?: boolean
+          crm_sync_error?: string | null
+          crm_synced_at?: string | null
+          crm_tagged?: boolean
+          departure_city?: string | null
+          destination?: string
+          end_date?: string | null
+          flexible_dates?: boolean
+          id?: number
+          interests?: string | null
+          last_activity_at?: string
+          notes?: string | null
+          purpose?: string | null
+          rooms?: number | null
+          source_kind?: string | null
+          source_slug?: string | null
+          source_title?: string | null
+          staff_unread?: boolean
+          stage_push_pending?: boolean
+          start_date?: string | null
+          status?: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at?: string
+          title: string
+          updated_at?: string
+          zoho_checked_at?: string | null
+          zoho_deal_id?: string | null
+          zoho_deal_name?: string | null
+          zoho_deal_number?: string | null
+        }
+        Update: {
+          adults?: number
+          agent_id?: string
+          agent_unread?: boolean
+          budget_per_person?: number | null
+          children?: number
+          client_key?: string
+          created_at?: string
+          crm_attempts?: number
+          crm_claimed_at?: string | null
+          crm_notice?: string | null
+          crm_request_note_added?: boolean
+          crm_sync_error?: string | null
+          crm_synced_at?: string | null
+          crm_tagged?: boolean
+          departure_city?: string | null
+          destination?: string
+          end_date?: string | null
+          flexible_dates?: boolean
+          id?: number
+          interests?: string | null
+          last_activity_at?: string
+          notes?: string | null
+          purpose?: string | null
+          rooms?: number | null
+          source_kind?: string | null
+          source_slug?: string | null
+          source_title?: string | null
+          staff_unread?: boolean
+          stage_push_pending?: boolean
+          start_date?: string | null
+          status?: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at?: string
+          title?: string
+          updated_at?: string
+          zoho_checked_at?: string | null
+          zoho_deal_id?: string | null
+          zoho_deal_name?: string | null
+          zoho_deal_number?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_quote_requests_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_requests_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       hub_rate_hits: {
         Row: {
@@ -2790,6 +3314,100 @@ export type Database = {
           },
         ]
       }
+      hub_broadcast_list: {
+        Row: {
+          audience: string | null
+          body: string | null
+          created_at: string | null
+          created_by: string | null
+          email_count: number | null
+          group_ids: string[] | null
+          href: string | null
+          id: string | null
+          read_count: number | null
+          recipient_count: number | null
+          send_email: boolean | null
+          sender_name: string | null
+          title: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_broadcasts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_broadcasts_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hub_quote_list: {
+        Row: {
+          adults: number | null
+          advisor_company: string | null
+          advisor_email: string | null
+          advisor_name: string | null
+          agent_id: string | null
+          agent_unread: boolean | null
+          budget_per_person: number | null
+          children: number | null
+          client_key: string | null
+          created_at: string | null
+          crm_attempts: number | null
+          crm_claimed_at: string | null
+          crm_notice: string | null
+          crm_request_note_added: boolean | null
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          crm_tagged: boolean | null
+          departure_city: string | null
+          destination: string | null
+          end_date: string | null
+          flexible_dates: boolean | null
+          id: number | null
+          interests: string | null
+          last_activity_at: string | null
+          notes: string | null
+          purpose: string | null
+          rooms: number | null
+          source_kind: string | null
+          source_slug: string | null
+          source_title: string | null
+          staff_unread: boolean | null
+          stage_push_pending: boolean | null
+          start_date: string | null
+          status: Database["public"]["Enums"]["hub_quote_status"] | null
+          status_changed_at: string | null
+          title: string | null
+          updated_at: string | null
+          zoho_checked_at: string | null
+          zoho_deal_id: string | null
+          zoho_deal_name: string | null
+          zoho_deal_number: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_quote_requests_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "agent_summary"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hub_quote_requests_agent_id_fkey"
+            columns: ["agent_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
     }
     Functions: {
       admin_delete_booking: { Args: { p_id: number }; Returns: undefined }
@@ -2853,6 +3471,79 @@ export type Database = {
         Args: { p_payload: Json; p_user: string }
         Returns: boolean
       }
+      claim_hub_email_outbox: {
+        Args: { p_kind?: string; p_limit: number }
+        Returns: {
+          attempts: number
+          broadcast_id: string | null
+          claimed_at: string | null
+          created_at: string
+          id: number
+          kind: string
+          last_error: string | null
+          payload: Json
+          sent_at: string | null
+          status: string
+          subject: string
+          to_email: string
+          user_id: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "hub_email_outbox"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
+      claim_hub_quote_sync: {
+        Args: { p_quote: number }
+        Returns: {
+          adults: number
+          agent_id: string
+          agent_unread: boolean
+          budget_per_person: number | null
+          children: number
+          client_key: string
+          created_at: string
+          crm_attempts: number
+          crm_claimed_at: string | null
+          crm_notice: string | null
+          crm_request_note_added: boolean
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          crm_tagged: boolean
+          departure_city: string | null
+          destination: string
+          end_date: string | null
+          flexible_dates: boolean
+          id: number
+          interests: string | null
+          last_activity_at: string
+          notes: string | null
+          purpose: string | null
+          rooms: number | null
+          source_kind: string | null
+          source_slug: string | null
+          source_title: string | null
+          staff_unread: boolean
+          stage_push_pending: boolean
+          start_date: string | null
+          status: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at: string
+          title: string
+          updated_at: string
+          zoho_checked_at: string | null
+          zoho_deal_id: string | null
+          zoho_deal_name: string | null
+          zoho_deal_number: string | null
+        }[]
+        SetofOptions: {
+          from: "*"
+          to: "hub_quote_requests"
+          isOneToOne: false
+          isSetofReturn: true
+        }
+      }
       claim_profile_crm_check: { Args: { p_user: string }; Returns: boolean }
       claim_profile_crm_sync: {
         Args: { p_user: string }
@@ -2874,7 +3565,10 @@ export type Database = {
           submitted_at: string | null
           updated_at: string
           user_id: string
+          zoho_account_id: string | null
+          zoho_contact_id: string | null
           zoho_module: string | null
+          zoho_owner_id: string | null
           zoho_record_id: string | null
         }[]
         SetofOptions: {
@@ -2911,7 +3605,10 @@ export type Database = {
           submitted_at: string | null
           updated_at: string
           user_id: string
+          zoho_account_id: string | null
+          zoho_contact_id: string | null
           zoho_module: string | null
+          zoho_owner_id: string | null
           zoho_record_id: string | null
         }
         SetofOptions: {
@@ -2942,6 +3639,10 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      count_hub_broadcast_recipients: {
+        Args: { p_audience: string; p_group_ids: string[] }
+        Returns: number
+      }
       course_funnel: { Args: { p_course: string }; Returns: Json }
       course_outline: {
         Args: { p_course: string }
@@ -2951,6 +3652,55 @@ export type Database = {
           module_id: string
           unlocked: boolean
         }[]
+      }
+      create_hub_quote: {
+        Args: { p: Json; p_client_key: string }
+        Returns: {
+          adults: number
+          agent_id: string
+          agent_unread: boolean
+          budget_per_person: number | null
+          children: number
+          client_key: string
+          created_at: string
+          crm_attempts: number
+          crm_claimed_at: string | null
+          crm_notice: string | null
+          crm_request_note_added: boolean
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          crm_tagged: boolean
+          departure_city: string | null
+          destination: string
+          end_date: string | null
+          flexible_dates: boolean
+          id: number
+          interests: string | null
+          last_activity_at: string
+          notes: string | null
+          purpose: string | null
+          rooms: number | null
+          source_kind: string | null
+          source_slug: string | null
+          source_title: string | null
+          staff_unread: boolean
+          stage_push_pending: boolean
+          start_date: string | null
+          status: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at: string
+          title: string
+          updated_at: string
+          zoho_checked_at: string | null
+          zoho_deal_id: string | null
+          zoho_deal_name: string | null
+          zoho_deal_number: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "hub_quote_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
       }
       current_app_role: {
         Args: never
@@ -3004,6 +3754,217 @@ export type Database = {
         Args: { p_action: string; p_module: string }
         Returns: boolean
       }
+      hub_broadcast_read_count: {
+        Args: { p_broadcast: string }
+        Returns: number
+      }
+      hub_notify: {
+        Args: {
+          p_body: string
+          p_broadcast?: string
+          p_email?: boolean
+          p_href: string
+          p_kind: string
+          p_payload?: Json
+          p_subject?: string
+          p_title: string
+          p_user: string
+        }
+        Returns: number
+      }
+      hub_quote_advisor_action: {
+        Args: { p_action: string; p_message?: string; p_quote: number }
+        Returns: {
+          adults: number
+          agent_id: string
+          agent_unread: boolean
+          budget_per_person: number | null
+          children: number
+          client_key: string
+          created_at: string
+          crm_attempts: number
+          crm_claimed_at: string | null
+          crm_notice: string | null
+          crm_request_note_added: boolean
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          crm_tagged: boolean
+          departure_city: string | null
+          destination: string
+          end_date: string | null
+          flexible_dates: boolean
+          id: number
+          interests: string | null
+          last_activity_at: string
+          notes: string | null
+          purpose: string | null
+          rooms: number | null
+          source_kind: string | null
+          source_slug: string | null
+          source_title: string | null
+          staff_unread: boolean
+          stage_push_pending: boolean
+          start_date: string | null
+          status: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at: string
+          title: string
+          updated_at: string
+          zoho_checked_at: string | null
+          zoho_deal_id: string | null
+          zoho_deal_name: string | null
+          zoho_deal_number: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "hub_quote_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      hub_quote_apply_crm_stage: {
+        Args: {
+          p_quote: number
+          p_status: Database["public"]["Enums"]["hub_quote_status"]
+        }
+        Returns: boolean
+      }
+      hub_quote_event: {
+        Args: { p_body: string; p_from_staff: boolean; p_quote: number }
+        Returns: undefined
+      }
+      hub_quote_label: {
+        Args: { p_status: Database["public"]["Enums"]["hub_quote_status"] }
+        Returns: string
+      }
+      hub_quote_mark_read: { Args: { p_quote: number }; Returns: undefined }
+      hub_quote_notify_agent: {
+        Args: {
+          p_body: string
+          p_title: string
+          q: Database["public"]["Tables"]["hub_quote_requests"]["Row"]
+        }
+        Returns: undefined
+      }
+      hub_quote_notify_staff: {
+        Args: {
+          p_body: string
+          p_title: string
+          q: Database["public"]["Tables"]["hub_quote_requests"]["Row"]
+        }
+        Returns: undefined
+      }
+      hub_quote_post_message: {
+        Args: { p_body: string; p_quote: number }
+        Returns: {
+          body: string
+          created_at: string
+          crm_note_added: boolean
+          from_staff: boolean
+          id: number
+          kind: string
+          quote_id: number
+          sender_id: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "hub_quote_messages"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      hub_quote_ref: {
+        Args: { q: Database["public"]["Tables"]["hub_quote_requests"]["Row"] }
+        Returns: string
+      }
+      hub_quote_retry_crm: { Args: { p_quote: number }; Returns: undefined }
+      hub_quote_send_proposal: {
+        Args: {
+          p_external_id?: string
+          p_file_name?: string
+          p_file_path?: string
+          p_file_size?: number
+          p_note?: string
+          p_provider?: string
+          p_quote: number
+          p_total_price?: number
+          p_url?: string
+          p_valid_until?: string
+        }
+        Returns: {
+          created_at: string
+          created_by: string | null
+          external_id: string | null
+          file_name: string | null
+          file_path: string | null
+          file_size: number | null
+          id: number
+          note: string | null
+          provider: string
+          quote_id: number
+          total_price: number | null
+          url: string | null
+          valid_until: string | null
+          version: number
+        }
+        SetofOptions: {
+          from: "*"
+          to: "hub_quote_proposals"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      hub_quote_staff_set_status: {
+        Args: {
+          p_quote: number
+          p_status: Database["public"]["Enums"]["hub_quote_status"]
+        }
+        Returns: {
+          adults: number
+          agent_id: string
+          agent_unread: boolean
+          budget_per_person: number | null
+          children: number
+          client_key: string
+          created_at: string
+          crm_attempts: number
+          crm_claimed_at: string | null
+          crm_notice: string | null
+          crm_request_note_added: boolean
+          crm_sync_error: string | null
+          crm_synced_at: string | null
+          crm_tagged: boolean
+          departure_city: string | null
+          destination: string
+          end_date: string | null
+          flexible_dates: boolean
+          id: number
+          interests: string | null
+          last_activity_at: string
+          notes: string | null
+          purpose: string | null
+          rooms: number | null
+          source_kind: string | null
+          source_slug: string | null
+          source_title: string | null
+          staff_unread: boolean
+          stage_push_pending: boolean
+          start_date: string | null
+          status: Database["public"]["Enums"]["hub_quote_status"]
+          status_changed_at: string
+          title: string
+          updated_at: string
+          zoho_checked_at: string | null
+          zoho_deal_id: string | null
+          zoho_deal_name: string | null
+          zoho_deal_number: string | null
+        }
+        SetofOptions: {
+          from: "*"
+          to: "hub_quote_requests"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
       hub_rate_allow: {
         Args: {
           p_bucket: string
@@ -3013,6 +3974,7 @@ export type Database = {
         }
         Returns: boolean
       }
+      hub_unsubscribe_token: { Args: { p_user: string }; Returns: string }
       is_admin: { Args: never; Returns: boolean }
       is_staff: { Args: never; Returns: boolean }
       is_verified_agent: { Args: never; Returns: boolean }
@@ -3033,6 +3995,10 @@ export type Database = {
           p_payload?: Json
         }
         Returns: undefined
+      }
+      mark_hub_notifications_read: {
+        Args: { p_ids?: number[] }
+        Returns: number
       }
       module_completed: {
         Args: { p_module: string; p_user: string }
@@ -3160,7 +4126,10 @@ export type Database = {
           submitted_at: string | null
           updated_at: string
           user_id: string
+          zoho_account_id: string | null
+          zoho_contact_id: string | null
           zoho_module: string | null
+          zoho_owner_id: string | null
           zoho_record_id: string | null
         }
         SetofOptions: {
@@ -3170,6 +4139,36 @@ export type Database = {
           isSetofReturn: false
         }
       }
+      send_hub_broadcast: {
+        Args: {
+          p_audience: string
+          p_body: string
+          p_group_ids: string[]
+          p_href: string
+          p_send_email: boolean
+          p_title: string
+        }
+        Returns: {
+          audience: string
+          body: string
+          created_at: string
+          created_by: string | null
+          email_count: number
+          group_ids: string[]
+          href: string | null
+          id: string
+          recipient_count: number
+          send_email: boolean
+          title: string
+        }
+        SetofOptions: {
+          from: "*"
+          to: "hub_broadcasts"
+          isOneToOne: true
+          isSetofReturn: false
+        }
+      }
+      set_hub_announcement_emails: { Args: { p_on: boolean }; Returns: boolean }
       start_lesson: {
         Args: { p_lesson: string }
         Returns: {
@@ -3215,7 +4214,10 @@ export type Database = {
           submitted_at: string | null
           updated_at: string
           user_id: string
+          zoho_account_id: string | null
+          zoho_contact_id: string | null
           zoho_module: string | null
+          zoho_owner_id: string | null
           zoho_record_id: string | null
         }
         SetofOptions: {
@@ -3267,6 +4269,16 @@ export type Database = {
         | "rainforest"
         | "countryside"
         | "safari"
+      hub_quote_status:
+        | "request"
+        | "quoted"
+        | "renegotiating"
+        | "accepted"
+        | "deposit_paid"
+        | "booked"
+        | "completed"
+        | "lost"
+        | "cancelled"
       lesson_type: "video" | "pdf" | "document" | "link" | "reading" | "quiz"
       payment_status:
         | "succeeded"
@@ -3463,6 +4475,17 @@ export const Constants = {
         "rainforest",
         "countryside",
         "safari",
+      ],
+      hub_quote_status: [
+        "request",
+        "quoted",
+        "renegotiating",
+        "accepted",
+        "deposit_paid",
+        "booked",
+        "completed",
+        "lost",
+        "cancelled",
       ],
       lesson_type: ["video", "pdf", "document", "link", "reading", "quiz"],
       payment_status: [

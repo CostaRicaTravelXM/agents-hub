@@ -16,7 +16,7 @@ export default async function GroupsPage() {
   const supabase = await createClient();
   const { data: groups } = await supabase
     .from("groups")
-    .select("id, name, description, join_code, join_enabled, created_at, group_members(user_id), course_groups(course_id)")
+    .select("id, name, description, join_code, join_enabled, created_at, group_members(count), course_groups(count)")
     .order("created_at", { ascending: false });
 
   return (
@@ -51,8 +51,8 @@ export default async function GroupsPage() {
                       <span className="font-ui font-semibold tracking-[0.12em] text-ink">{g.join_code}</span>
                       {!g.join_enabled ? <Badge tone="neutral" className="ml-2">Closed</Badge> : null}
                     </Td>
-                    <Td className="text-right tabular-nums">{g.group_members.length}</Td>
-                    <Td className="text-right tabular-nums">{g.course_groups.length}</Td>
+                    <Td className="text-right tabular-nums">{g.group_members[0]?.count ?? 0}</Td>
+                    <Td className="text-right tabular-nums">{g.course_groups[0]?.count ?? 0}</Td>
                     <Td className="whitespace-nowrap text-muted">{formatDate(g.created_at)}</Td>
                   </tr>
                 ))}

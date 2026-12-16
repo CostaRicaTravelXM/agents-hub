@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { PlaneTakeoff } from "lucide-react";
+import Link from "next/link";
+import { MessagesSquare, PlaneTakeoff } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
 import { listFamTrips } from "@/lib/hub/queries";
 import { famTripTiming } from "@/lib/hub/fam";
@@ -17,6 +19,13 @@ export default async function FamTripsPage() {
       <PageHeader
         title="FAM Trips"
         lead="Familiarisation trips for advisors: come and see the hotels, tours and regions you sell."
+        actions={
+          <Button asChild size="lg" variant="secondary" className="w-full md:w-auto">
+            <Link href="/quotes/new">
+              <MessagesSquare aria-hidden /> Quote your own trip
+            </Link>
+          </Button>
+        }
       />
       {trips.length ? (
         <ul className="grid gap-x-5 gap-y-9 sm:grid-cols-2 xl:grid-cols-3">

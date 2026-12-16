@@ -9,7 +9,7 @@ export type Action = (typeof ACTIONS)[number];
 
 export const ACTION_LABEL: Record<Action, string> = { read: "View", create: "Create", update: "Edit", delete: "Delete" };
 
-export type ModuleKey = "overview" | "reports" | "courses" | "categories" | "agents" | "groups" | "fam_trips" | "offers" | "books" | "links";
+export type ModuleKey = "overview" | "reports" | "courses" | "categories" | "agents" | "groups" | "quotes" | "notifications" | "fam_trips" | "offers" | "books" | "links";
 
 export type ModuleDef = {
   key: ModuleKey;
@@ -55,6 +55,27 @@ export const MODULE_GROUPS: ModuleGroup[] = [
         actionLabel: { create: "Invite" },
       },
       { key: "groups", label: "Groups", hint: "Groups, their members and invite links.", href: "/admin/groups", actions: ALL },
+    ],
+  },
+  {
+    label: "Sales",
+    modules: [
+      {
+        key: "quotes",
+        label: "Quotes",
+        hint: "Quote requests from advisors. Edit includes replying, sending the quote and changing the stage.",
+        href: "/admin/quotes",
+        actions: ["read", "update"],
+        actionLabel: { update: "Answer" },
+      },
+      {
+        key: "notifications",
+        label: "Notifications",
+        hint: "Messages sent to every advisor or to groups, in the Hub and by email.",
+        href: "/admin/notifications",
+        actions: ["read", "create"],
+        actionLabel: { create: "Send" },
+      },
     ],
   },
   {

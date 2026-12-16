@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Download, FileText, Image as ImageIcon } from "lucide-react";
+import { ArrowRight, Download, FileText, Image as ImageIcon, MessagesSquare } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
 import { getOffer } from "@/lib/hub/queries";
 import { renderRichText } from "@/lib/rich-text";
@@ -65,6 +65,13 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
 
   const secondary = (
     <ul className="space-y-3">
+      <li>
+        <Button asChild variant="secondary" size="lg" block>
+          <Link href={`/quotes/new?offer=${offer.slug}`}>
+            <MessagesSquare aria-hidden /> Request a quote for this
+          </Link>
+        </Button>
+      </li>
       {offer.cta_url && offer.file_key && !flyer ? (
         <li>
           <Button asChild variant="secondary" size="lg" block>
@@ -105,13 +112,13 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
       />
       <DetailLayout
         aside={
-          primary || offer.file_key || offer.link_url ? (
+          (
             <div className="hidden rounded-lg bg-card p-6 shadow-raised lg:block">
               <h2 className="font-ui text-[20px] font-semibold text-ink">{window}</h2>
               {primary ? <div className="mt-5">{primary}</div> : null}
               <div className="mt-4">{secondary}</div>
             </div>
-          ) : null
+          )
         }
       >
         {flyer ? (

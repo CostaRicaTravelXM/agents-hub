@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
-import { BadgePercent } from "lucide-react";
+import Link from "next/link";
+import { BadgePercent, MessagesSquare } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
 import { listCurrentOffers } from "@/lib/hub/queries";
 import { Page, PageHeader } from "@/components/shell/app-shell";
@@ -14,7 +16,15 @@ export default async function OffersPage() {
   const offers = await listCurrentOffers();
   return (
     <Page>
-      <PageHeader title="Current Offers" lead="Deals and promotions you can sell right now. Each one says how long it lasts." />
+      <PageHeader title="Current Offers" lead="Deals and promotions you can sell right now. Each one says how long it lasts."
+        actions={
+          <Button asChild size="lg" variant="secondary" className="w-full md:w-auto">
+            <Link href="/quotes/new">
+              <MessagesSquare aria-hidden /> Quote your own trip
+            </Link>
+          </Button>
+        }
+      />
       {offers.length ? (
         <ul className="grid gap-x-5 gap-y-9 sm:grid-cols-2 xl:grid-cols-3">
           {offers.map((o, i) => (

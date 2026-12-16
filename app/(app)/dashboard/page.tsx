@@ -1,10 +1,13 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, Gift, PlayCircle } from "lucide-react";
+import { ChevronRight, Gift, MessagesSquare, PlayCircle, Plus } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
 import { hasConfirmedClaim } from "@/lib/campaigns/claims";
 import { getCatalog, getCourseDetail } from "@/lib/queries";
 import { hubCounts, listCurrentOffers, listFamTrips } from "@/lib/hub/queries";
+import { listOpenQuotes } from "@/lib/hub/quotes";
+import { QUOTE_STAGES, isQuoteStatus } from "@/lib/hub/quote-stages";
+import { StageBadge } from "@/components/quotes/quote-bits";
 import { famTripTiming } from "@/lib/hub/fam";
 import { lessonHref, nextLesson } from "@/lib/course";
 import { HOME_MODULES, HUB_TOOLS } from "@/components/shell/nav-config";
@@ -33,12 +36,13 @@ function SectionTitle({ id, title, href, label }: { id: string; title: string; h
 
 export default async function DashboardPage() {
   const viewer = await requireViewer();
-  const [catalog, counts, trips, offers, hasGift] = await Promise.all([
+  const [catalog, counts, trips, offers, hasGift, quotes] = await Promise.all([
     getCatalog(viewer.id),
     hubCounts(),
     listFamTrips(),
     listCurrentOffers(),
     hasConfirmedClaim(viewer.email),
+    viewer.profileCompleted ? listOpenQuotes(viewer.id) : Promise.resolve([]),
   ]);
 
   const inProgress = catalog
@@ -94,6 +98,24 @@ export default async function DashboardPage() {
         </section>
       ) : null}
 
+      {/* The second thing advisors come for: a quote for a client. */}
+      <section aria-labelledby="quote-cta-heading" className="xm-reveal mb-8 flex flex-col gap-4 rounded-lg bg-card p-5 shadow-card sm:flex-row sm:items-center sm:gap-5 md:mb-10 md:p-6">
+        <span aria-hidden className="grid size-12 shrink-0 place-items-center rounded-pill bg-turquoise/15 text-ink">
+          <MessagesSquare className="size-6 stroke-[1.75]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <h2 id="quote-cta-heading" className="font-ui text-[20px] leading-snug font-semibold text-ink">
+            Need a quote for a client?
+          </h2>
+          <p className="mt-1 text-[16px] text-body">Tell us about the trip. Our team prepares the quote and answers you here and by email.</p>
+        </div>
+        <Button asChild size="lg" className="w-full shrink-0 sm:w-auto">
+          <Link href="/quotes/new">
+            <Plus aria-hidden /> Request a quote
+          </Link>
+        </Button>
+      </section>
+
       {/* Every module, one tile each */}
       <section aria-labelledby="modules-heading">
         <h2 id="modules-heading" className="sr-only">
@@ -122,6 +144,29 @@ export default async function DashboardPage() {
           ))}
         </ul>
       </section>
+
+      {quotes.length ? (
+        <section aria-labelledby="quotes-heading" className="mt-10 md:mt-14">
+          <SectionTitle id="quotes-heading" title="Your quotes" href="/quotes" label="See all your quotes" />
+          <ul className="divide-y divide-line">
+            {quotes.map((q) => (
+              <li key={q.id}>
+                <Link href={`/quotes/${q.id}`} className="group flex min-h-[88px] items-center gap-4 py-3">
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      {q.agent_unread ? <span aria-hidden className="size-2.5 shrink-0 rounded-pill bg-primary" /> : null}
+                      <span className="line-clamp-1 font-ui text-[17px] leading-snug font-semibold text-ink">{q.title}</span>
+                    </span>
+                    <span className="mt-1 block text-[15px] text-muted">{q.agent_unread ? "New from TravelXM. " : ""}{isQuoteStatus(q.status) ? QUOTE_STAGES[q.status].next : ""}</span>
+                  </span>
+                  <StageBadge status={q.status} className="shrink-0" />
+                  <ChevronRight aria-hidden className="hidden size-5 shrink-0 stroke-[2] text-muted transition-[translate] duration-200 ease-standard group-hover:translate-x-0.5 sm:block" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       {trips.length ? (
         <section aria-labelledby="trips-heading" className="mt-10 md:mt-14">

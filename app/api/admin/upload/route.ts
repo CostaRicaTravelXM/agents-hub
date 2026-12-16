@@ -6,7 +6,7 @@ import { signedPutUrl } from "@/lib/storage";
 import { UPLOAD_RULES, uploadDestination } from "@/lib/media";
 
 const body = z.object({
-  kind: z.enum(["video", "document", "image"]),
+  kind: z.enum(["video", "document", "image", "quote"]),
   filename: z.string().min(1).max(260),
   contentType: z.string().min(1).max(160),
   size: z.number().int().positive(),

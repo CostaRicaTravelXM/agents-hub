@@ -25,7 +25,8 @@ export async function openBookAtPageOne(page: Page) {
   return Number((await label.textContent())!.match(/of (\d+)/)![1]);
 }
 
-export const MAILPIT ="http://127.0.0.1:54324/api/v1";
+/** The local mail catcher. E2E_MAILPIT_URL overrides it when the local stack runs on other ports. */
+export const MAILPIT = process.env.E2E_MAILPIT_URL ?? "http://127.0.0.1:54324/api/v1";
 
 /** Reads the confirmation link Supabase sent to Mailpit and opens it. */
 export async function confirmEmail(page: Page, email: string) {

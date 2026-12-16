@@ -7,6 +7,7 @@ import { signOut } from "@/app/actions/auth";
 import { Page, PageHeader } from "@/components/shell/app-shell";
 import { Avatar } from "@/components/shell/user-menu";
 import { JoinGroupForm, ProfileForm } from "@/components/profile-forms";
+import { AnnouncementSwitch } from "@/components/announcement-switch";
 import { SendMyResetLink } from "@/components/auth-forms";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/surface";
@@ -29,7 +30,10 @@ function Section({ title, description, children }: { title: string; description?
 export default async function ProfilePage() {
   const viewer = await requireViewer();
   const supabase = await createClient();
-  const { data: groups } = await supabase.rpc("my_groups");
+  const [{ data: groups }, { data: prefs }] = await Promise.all([
+    supabase.rpc("my_groups"),
+    supabase.from("hub_notification_prefs").select("announcement_emails").eq("user_id", viewer.id).maybeSingle(),
+  ]);
   const p = viewer.profile;
 
   return (
@@ -86,6 +90,10 @@ export default async function ProfilePage() {
           <p className="mb-5 text-[15px] text-muted">You are not in any group yet.</p>
         )}
         <JoinGroupForm />
+      </Section>
+
+      <Section title="Emails" description="What TravelXM sends to your inbox.">
+        <AnnouncementSwitch initial={prefs?.announcement_emails ?? true} />
       </Section>
 
       <Section title="Password" description="Changed through a secure link sent to your email.">

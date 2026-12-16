@@ -29,6 +29,8 @@ export const UPLOAD_RULES = {
       "image/webp",
     ],
   },
+  // A quote sent to an advisor as a PDF. Private: only that advisor and the team open it.
+  quote: { bucket: "private", folder: "quotes", maxBytes: 50 * 1024 ** 2, types: ["application/pdf"] },
   image: { bucket: "public", folder: "images", maxBytes: 15 * 1024 ** 2, types: ["image/jpeg", "image/png", "image/webp", "image/avif"] },
 } as const;
 
