@@ -1,9 +1,11 @@
 import "server-only";
+import { createHash, randomBytes } from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/server";
 import { env } from "@/lib/env";
 import { mailConfigured, sendMail } from "@/lib/mail";
 import type { Json, Tables } from "@/lib/database.types";
 import { buildReport, type CompletionRow, type NewAgentRow, type ReportData, type Section } from "@/lib/reports/build";
+import type { Downloads } from "@/lib/reports/excel";
 import { renderReportHtml, renderReportText, reportSubject } from "@/lib/reports/render";
 import { lastClose, periodEndingAt, type Cadence, type Period } from "@/lib/reports/schedule";
 
@@ -72,10 +74,30 @@ export async function loadReport(schedule: Schedule, period: Period, supabase: S
 }
 
 /** The report as it would be emailed: subject, HTML and plain text. */
-export async function composeReport(schedule: Schedule, period: Period, opts: { test?: boolean } = {}, supabase?: Service) {
+export async function composeReport(schedule: Schedule, period: Period, opts: { test?: boolean; downloads?: Downloads } = {}, supabase?: Service) {
   const data = await loadReport(schedule, period, supabase);
-  const options = { name: schedule.name, note: schedule.note, sections: schedule.sections as Section[], appUrl: env.appUrl.replace(/\/$/, ""), test: opts.test };
+  const options = { name: schedule.name, note: schedule.note, sections: schedule.sections as Section[], appUrl: env.appUrl.replace(/\/$/, ""), test: opts.test, downloads: opts.downloads };
   return { data, subject: reportSubject(data, options), html: renderReportHtml(data, options), text: renderReportText(data, options) };
+}
+
+/** How long the Excel buttons of a sent report keep working. */
+export const DOWNLOAD_DAYS = 90;
+export const hashDownloadToken = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/**
+ * The Excel links for one send. Whoever receives the report may have no Hub account, so
+ * the link carries a random token made for this send; only its hash is stored. Undefined
+ * when it could not be stored: the report then goes out without the buttons.
+ */
+async function downloadLinks(supabase: Service, runId: string): Promise<Downloads | undefined> {
+  const token = randomBytes(32).toString("base64url");
+  const { error } = await supabase.from("hub_report_runs").update({ download_token_hash: hashDownloadToken(token) }).eq("id", runId);
+  if (error) {
+    console.error("report download links", runId, error.message);
+    return undefined;
+  }
+  const base = `${env.appUrl.replace(/\/$/, "")}/api/reports/download/${token}`;
+  return { graduates: `${base}?list=graduates`, completions: `${base}?list=completions` };
 }
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 500);
@@ -83,7 +105,8 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e)).s
 /** Composes, emails and records the outcome on a run row that already exists. */
 async function deliver(supabase: Service, runId: string, schedule: Schedule, period: Period, to: string[], test: boolean): Promise<{ ok: true } | { ok: false; error: string }> {
   try {
-    const report = await composeReport(schedule, period, { test }, supabase);
+    const downloads = await downloadLinks(supabase, runId);
+    const report = await composeReport(schedule, period, { test, downloads }, supabase);
     await supabase.from("hub_report_runs").update({ subject: report.subject, stats: { ...report.data.totals, courses: report.data.courseCount } as Json }).eq("id", runId);
     await sendMail({ to, subject: report.subject, html: report.html, text: report.text });
     await supabase.from("hub_report_runs").update({ status: "sent", error: null, finished_at: new Date().toISOString() }).eq("id", runId);

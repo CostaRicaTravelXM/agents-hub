@@ -114,6 +114,12 @@ export function choosePeriod(c: Cadence, choice: PeriodChoice, now: Date): Perio
   return choice === "last" ? periodEndingAt(c, last) : { start: last, end: now };
 }
 
+/** The period an Admin address asks for: ?period=current, ?period=last or ?period=custom&from=…&to=…. Null when the chosen days are not valid. */
+export function periodFromQuery(c: Cadence, query: URLSearchParams, now: Date): Period | null {
+  if (query.get("period") === "custom") return customPeriod({ from: query.get("from") ?? "", to: query.get("to") ?? "" }, now);
+  return choosePeriod(c, query.get("period") === "last" ? "last" : "current", now);
+}
+
 const dayFormat = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: REPORT_TIME_ZONE, ...opts });
 
 /**

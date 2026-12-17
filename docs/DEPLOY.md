@@ -248,6 +248,8 @@ To switch it on in production:
 3. **Deploy.** `vercel.json` tells Vercel to call `/api/cron/reports` every hour (Vercel → Settings → Cron Jobs shows it after the deploy). Vercel sends `CRON_SECRET` with each call; anyone else gets a 401. Most calls find nothing to do. The one after 6 pm Costa Rica time on a report's day sends it, and a send that failed is tried again by the next two calls.
 4. **Check.** Admin → Reports → open a report → `Send me a test`. Every send, automatic or by hand, is listed under "Sent recently" with its result.
 
+**Excel downloads.** Under the list of agents who completed everything, and under the list of everyone who completed something in the period, the email has a button that downloads that whole list as an Excel file. Admin → Reports → a report has the same two downloads for any period. The buttons in an email need no sign-in, because the people who receive a report often have no Hub account: the link holds a long random key made for that one send. It gives those two lists and nothing else, stops working after 90 days or when the report is deleted, and only a hash of the key is stored. Anyone the email is forwarded to can use the buttons too, the same as they can read the names in the email. It needs `20261217000003_report_downloads.sql` (one new column); until that is pushed, reports go out as before, without the buttons. `NEXT_PUBLIC_APP_URL` must be the public address of the Hub, since the buttons are built from it.
+
 Until step 2 is done the Reports page says email is not connected, and nothing is sent. Zoho Mail has a daily sending cap for the mailbox; a report is one message, whatever the number of recipients.
 
 ## Tools (Admin → Tools)

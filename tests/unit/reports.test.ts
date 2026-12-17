@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { strFromU8, unzipSync } from "fflate";
 import { buildReport, type CompletionRow } from "@/lib/reports/build";
+import { reportFileName, reportSheets, reportXlsx } from "@/lib/reports/excel";
+import { buildXlsx } from "@/lib/reports/xlsx";
 import { escapeHtml, renderReportHtml, renderReportText, reportSubject } from "@/lib/reports/render";
 import { choosePeriod, closeBefore, customPeriod, lastClose, nextClose, periodEndingAt, periodLabel, reportToday } from "@/lib/reports/schedule";
 
@@ -160,5 +163,54 @@ describe("buildReport", () => {
     expect(full).toContain("Completed all 2 masterclasses");
     expect(full).not.toContain("Totals per course");
     expect(renderReportText(report, { ...options, sections: ["graduates", "completions"] })).toContain("* NEW Ana Mora, Sun Travel");
+  });
+  it("puts an Excel button under each list only when the links are given", () => {
+    const options = { name: "Masterclass completions", sections: ["graduates", "completions"] as ("graduates" | "completions")[], appUrl: "https://hub.travelxm.com" };
+    const downloads = { graduates: "https://hub.travelxm.com/api/reports/download/abc?list=graduates", completions: "https://hub.travelxm.com/api/reports/download/abc?list=completions" };
+    expect(renderReportHtml(report, options)).not.toContain("in Excel");
+    const html = renderReportHtml(report, { ...options, downloads });
+    expect(html).toContain(`href="${downloads.graduates}"`);
+    expect(html).toContain(`href="${downloads.completions}"`);
+    expect(html.match(/Download this list in Excel \(2 agents\)/g)).toHaveLength(2);
+    // A section left out of the report has no button either.
+    expect(renderReportHtml(report, { ...options, sections: ["graduates"], downloads })).not.toContain("list=completions");
+    expect(renderReportText(report, { ...options, downloads })).toContain(`Full list in Excel: ${downloads.completions}`);
+    // Nothing to download from an empty list.
+    const quiet = buildReport({ period, scope: "Masterclasses", unit: "masterclasses", courses, completions: [], newAgents: [] });
+    expect(renderReportHtml(quiet, { ...options, downloads })).not.toContain("in Excel");
+  });
+
+  it("lists everyone who completed everything, and everyone who finished something, for Excel", () => {
+    const [everything] = reportSheets(report, "graduates");
+    expect(everything.columns.map((c) => c.header)).toEqual(["Name", "Email", "Company", "Country", "Completed all 2 on", "New this period"]);
+    expect(everything.rows).toEqual([
+      ["Ana Mora", "ana@agency.test", "Sun Travel", "US", new Date(Date.UTC(2026, 11, 3)), "Yes"],
+      ["Ben Ruiz", "ben@agency.test", "Sun Travel", "US", new Date(Date.UTC(2026, 9, 2)), "No"],
+    ]);
+    const [agents, each] = reportSheets(report, "completions");
+    expect(agents.rows).toEqual([
+      ["Ana Mora", "ana@agency.test", "Sun Travel", "US", 1, "Guanacaste", 2, 2, "Yes"],
+      ["Cleo Vargas", "cleo@agency.test", "Sun Travel", "US", 1, "Selling Costa Rica", 1, 2, "No"],
+    ]);
+    expect(each.rows.map((r) => [r[0], r[4]])).toEqual([
+      ["Ana Mora", "Guanacaste"],
+      ["Cleo Vargas", "Selling Costa Rica"],
+    ]);
+    expect(reportFileName(report, "graduates")).toBe("travelxm-completed-everything-dec-1-15-2026.xlsx");
+    expect(reportFileName(report, "completions")).toBe("travelxm-completions-dec-1-15-2026.xlsx");
+  });
+
+  it("writes a real .xlsx file, with what agents typed kept as plain text", () => {
+    const files = unzipSync(reportXlsx(report, "completions"));
+    expect(Object.keys(files).sort()).toEqual(["[Content_Types].xml", "_rels/.rels", "xl/_rels/workbook.xml.rels", "xl/styles.xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"]);
+    expect(strFromU8(files["xl/workbook.xml"])).toContain(`<sheet name="Agents" sheetId="1" r:id="rId1"/><sheet name="Each completion" sheetId="2" r:id="rId2"/>`);
+    const sheet = strFromU8(files["xl/worksheets/sheet2.xml"]);
+    expect(sheet).toContain(`<c r="A1" t="inlineStr" s="1"><is><t xml:space="preserve">Name</t></is></c>`);
+    // Dec 3, 2026 as an Excel date.
+    expect(sheet).toContain(`<c r="F2" s="2"><v>46359</v></c>`);
+
+    const odd = strFromU8(unzipSync(buildXlsx([{ name: "A/B", columns: [{ header: "Name", width: 10 }], rows: [["=HYPERLINK(\"x\") & <b>\u0001"], [null], [7]] }]))["xl/worksheets/sheet1.xml"]);
+    expect(odd).toContain(`<c r="A2" t="inlineStr"><is><t xml:space="preserve">=HYPERLINK(&quot;x&quot;) &amp; &lt;b&gt;</t></is></c>`);
+    expect(odd).toContain(`<row r="3"></row><row r="4"><c r="A4"><v>7</v></c></row>`);
   });
 });

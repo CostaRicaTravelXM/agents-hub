@@ -10,6 +10,9 @@ import { Confirm } from "@/components/ui/overlay";
 import { notify } from "@/components/ui/toast";
 import { useCan } from "@/components/admin/permissions";
 
+/** How long the Excel buttons of a sent report keep working (lib/reports/run.ts). */
+const DOWNLOAD_DAYS = 90;
+
 type Preset = "current" | "last";
 type Choice = Preset | "custom";
 
@@ -96,9 +99,23 @@ export function ReportSend({
       {src ? (
         <>
           <iframe key={src} src={src} title="Report preview" sandbox="" className="h-[720px] w-full rounded-md border border-line bg-sunken" />
-          <a href={`${src}&download=1`} className="inline-flex items-center gap-2 font-ui text-[15px] font-semibold text-link hover:text-link-hover">
-            <Download aria-hidden className="size-5 stroke-[1.75]" /> Download this report as an HTML file
-          </a>
+          <div>
+            <p className="font-ui text-[15px] font-semibold text-ink">Download for this period</p>
+            <ul className="mt-2 space-y-2">
+              {[
+                { href: `/api/admin/reports/${id}/export?${query}&list=graduates`, label: "Excel: agents who completed everything" },
+                { href: `/api/admin/reports/${id}/export?${query}&list=completions`, label: "Excel: everyone who completed something in this period" },
+                { href: `${src}&download=1`, label: "This report as an HTML file" },
+              ].map((d) => (
+                <li key={d.label}>
+                  <a href={d.href} className="inline-flex items-center gap-2 font-ui text-[15px] font-semibold text-link hover:text-link-hover">
+                    <Download aria-hidden className="size-5 shrink-0 stroke-[1.75]" /> {d.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+            <p className="mt-2 text-[15px] text-muted">The email has the same two Excel buttons, one under each list. They work for {DOWNLOAD_DAYS} days without signing in.</p>
+          </div>
         </>
       ) : (
         <p className="rounded-md bg-sunken px-5 py-8 text-center text-[16px] text-muted">Choose the first and the last day to see the report for those dates.</p>

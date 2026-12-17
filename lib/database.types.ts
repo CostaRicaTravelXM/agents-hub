@@ -1777,6 +1777,7 @@ export type Database = {
         Row: {
           attempts: number
           created_at: string
+          download_token_hash: string | null
           error: string | null
           finished_at: string | null
           id: string
@@ -1793,6 +1794,7 @@ export type Database = {
         Insert: {
           attempts?: number
           created_at?: string
+          download_token_hash?: string | null
           error?: string | null
           finished_at?: string | null
           id?: string
@@ -1809,6 +1811,7 @@ export type Database = {
         Update: {
           attempts?: number
           created_at?: string
+          download_token_hash?: string | null
           error?: string | null
           finished_at?: string | null
           id?: string

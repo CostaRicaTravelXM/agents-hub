@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { adminClient } from "./admin-client";
 import { MAILPIT, signIn } from "./helpers";
@@ -48,6 +49,17 @@ test.describe("admin reports", () => {
     await expect(frame.getByText("Hello from the e2e run.")).toBeVisible();
     await expect(frame.getByRole("heading", { name: /^Completed all \d+ masterclasses$/ })).toBeVisible();
     await expect(frame.getByRole("heading", { name: "Totals per course" })).toBeVisible();
+
+    // Both lists of the period download as Excel files.
+    const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    for (const label of ["Excel: agents who completed everything", "Excel: everyone who completed something in this period"]) {
+      const href = await page.getByRole("link", { name: label }).getAttribute("href");
+      const file = await page.request.get(href!);
+      expect(file.status()).toBe(200);
+      expect(file.headers()["content-type"]).toBe(XLSX);
+      expect(file.headers()["content-disposition"]).toMatch(/attachment; filename="travelxm-(completed-everything|completions)-.+\.xlsx"/);
+      expect((await file.body()).subarray(0, 2).toString()).toBe("PK");
+    }
 
     // A test goes to the admin only.
     await page.getByRole("button", { name: "Send me a test" }).click();
@@ -129,6 +141,34 @@ test.describe("admin reports", () => {
       expect(second.results.find((r) => r.schedule === name)!.outcome).toBe("already_sent");
       const { count } = await db.from("hub_report_runs").select("id", { count: "exact", head: true }).eq("schedule_id", schedule!.id);
       expect(count).toBe(1);
+    } finally {
+      await db.from("hub_report_schedules").delete().eq("id", schedule!.id);
+    }
+  });
+
+  test("the Excel link in a sent report works without signing in, and only with its token", async ({ request }) => {
+    const db = adminClient();
+    const token = randomBytes(32).toString("base64url");
+    const hash = createHash("sha256").update(token).digest("hex");
+    const { data: schedule, error } = await db.from("hub_report_schedules").insert({ name: `E2E downloads ${Date.now()}`, recipients: ["boss@reports.test"] }).select("id").single();
+    expect(error).toBeNull();
+    try {
+      const run = { schedule_id: schedule!.id, trigger: "manual", period_start: new Date(Date.now() - 15 * 86400_000).toISOString(), period_end: new Date().toISOString(), recipients: ["boss@reports.test"] };
+      expect((await db.from("hub_report_runs").insert({ ...run, status: "sent", download_token_hash: hash })).error).toBeNull();
+
+      for (const list of ["graduates", "completions"]) {
+        const file = await request.get(`/api/reports/download/${token}?list=${list}`);
+        expect(file.status()).toBe(200);
+        expect(file.headers()["content-type"]).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        expect((await file.body()).subarray(0, 2).toString()).toBe("PK");
+      }
+      expect((await request.get(`/api/reports/download/${token}?list=salaries`)).status()).toBe(404);
+      expect((await request.get(`/api/reports/download/${randomBytes(32).toString("base64url")}?list=graduates`)).status()).toBe(404);
+      expect((await request.get(`/api/admin/reports/${schedule!.id}/export?list=graduates`)).status()).toBe(403);
+
+      // After 90 days the link stops working.
+      await db.from("hub_report_runs").update({ created_at: new Date(Date.now() - 91 * 86400_000).toISOString() }).eq("download_token_hash", hash);
+      expect((await request.get(`/api/reports/download/${token}?list=graduates`)).status()).toBe(410);
     } finally {
       await db.from("hub_report_schedules").delete().eq("id", schedule!.id);
     }
