@@ -81,6 +81,15 @@ export const LEAD_STATUSES_BEFORE_VERIFIED = ["", "-None-", "New", "Not Contacte
 
 export const HOST_AGENCY_ACCOUNT = { field: "Partner_Type", value: "Host Agency", status: "Pending Verification" } as const;
 
+/**
+ * "Partner Entity Type" is mandatory on the Accounts layout the Hub writes to
+ * (Zoho refuses the Account without it). An advisor's own agency gets the type
+ * the team gives such Accounts by hand: under a host agency, or independent.
+ */
+export const ADVISOR_ACCOUNT = { field: "Partner_Type", underHost: "Travel Agent under host agency", independent: "Independent Travel Agent" } as const;
+/** The yes/no "affiliated to a host agency" field, on Leads and Contacts alike. */
+export const HOST_AFFILIATED_FIELD = "Are_you_affliate_to_any_Host_Agency_Name";
+
 /* ------------------------------------------------------------------ Bookings (the Deals module) */
 
 /** Written on every Booking that came from a Hub quote request. */

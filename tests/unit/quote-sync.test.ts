@@ -146,9 +146,49 @@ describe("the advisor in Zoho when a quote is requested", () => {
 
     expect(calls[3].url).toContain("(Account_Name:equals:Brand New Agency)");
     expect(calls[4]).toMatchObject({ method: "POST", url: "https://api.zoho.test/crm/v7/Accounts" });
-    expect(calls[4].body).toMatchObject({ trigger: [], data: [{ Account_Name: "Brand New Agency", Layout: { id: "5529592000020753026" } }] });
+    // Partner Entity Type is mandatory on this layout: Zoho refuses the Account without it.
+    expect(calls[4].body).toMatchObject({ trigger: [], data: [{ Account_Name: "Brand New Agency", Layout: { id: "5529592000020753026" }, Partner_Type: "Independent Travel Agent" }] });
     expect((calls[5].body!.data as Record<string, unknown>[])[0].Accounts).toEqual({ id: "A9" });
     expect(savedOn("hub_quote_requests").crm_notice).toMatch(/new Account/);
+  });
+
+  const newAccount = (calls: Call[]) => (where(calls, "POST", "/Accounts")[0].body!.data as Record<string, unknown>[])[0];
+  const noTarget = { zoho_contact_id: null, zoho_account_id: null, zoho_owner_id: null };
+
+  it("types the new Account from what the advisor answered in the Hub, over what an imported Lead says", async () => {
+    given(quote(), advisor(), { ...noTarget, answers: { host_affiliated: "yes", host_agency: "The Wander Network" } });
+    const lead = { id: "L1", Company: "Brand New Agency", Are_you_affliate_to_any_Host_Agency_Name: "No" };
+    const calls = zoho(token(), none(), json({ data: [lead] }), none(), ok("A9"), converted("C7", "A9"), ...booking());
+    await syncQuote(1001);
+
+    expect(calls[2].url).toContain("Are_you_affliate_to_any_Host_Agency_Name");
+    expect(newAccount(calls).Partner_Type).toBe("Travel Agent under host agency");
+  });
+
+  it("types the new Account from the Lead when the Hub never asked about a host agency", async () => {
+    given(quote(), advisor(), { ...noTarget, answers: {} });
+    const lead = { id: "L1", Company: "Brand New Agency", Are_you_affliate_to_any_Host_Agency_Name: "Yes" };
+    const calls = zoho(token(), none(), json({ data: [lead] }), none(), ok("A9"), converted("C7", "A9"), ...booking());
+    await syncQuote(1001);
+    expect(newAccount(calls).Partner_Type).toBe("Travel Agent under host agency");
+  });
+
+  it("types a new Account as independent when the advisor said they have no host agency", async () => {
+    given(quote(), advisor(), { ...noTarget, answers: { host_affiliated: "no" } });
+    const lead = { id: "L1", Company: "Brand New Agency", Are_you_affliate_to_any_Host_Agency_Name: "Yes" };
+    const calls = zoho(token(), none(), json({ data: [lead] }), none(), ok("A9"), converted("C7", "A9"), ...booking());
+    await syncQuote(1001);
+    expect(newAccount(calls).Partner_Type).toBe("Independent Travel Agent");
+  });
+
+  it("says which step and which field Zoho refused, and makes no Booking", async () => {
+    given();
+    const refused = json({ data: [{ code: "MANDATORY_NOT_FOUND", status: "error", message: "required field not found", details: { api_name: "Partner_Type" } }] }, 400);
+    const calls = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Brand New Agency" }] }), none(), refused);
+    await syncQuote(1001);
+
+    expect(savedOn("hub_quote_requests").crm_sync_error).toBe("Advisor not ready in Zoho: Account not created: Zoho responded 400: MANDATORY_NOT_FOUND required field not found (field Partner_Type)");
+    expect(calls.some((c) => c.url.includes("/actions/convert") || c.url.endsWith("/Deals"))).toBe(false);
   });
 
   it("files an advisor with no agency under the shared independent Account", async () => {

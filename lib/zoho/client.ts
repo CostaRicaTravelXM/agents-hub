@@ -97,9 +97,16 @@ async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unkn
 }
 
 function describe(json: unknown) {
-  const j = json as { code?: string; message?: string; data?: { code?: string; message?: string }[] } | null;
+  type Row = { code?: string; message?: string; details?: { api_name?: unknown } };
+  const j = json as (Row & { data?: Row[] }) | null;
   const first = j?.data?.[0];
-  return [first?.code ?? j?.code, first?.message ?? j?.message].filter(Boolean).join(" ") || "no details";
+  return [first?.code ?? j?.code, first?.message ?? j?.message, fieldOf(first ?? j)].filter(Boolean).join(" ") || "no details";
+}
+
+/** The field Zoho blames, as "(field Partner_Type)": without it a refusal cannot be fixed from the message alone. */
+function fieldOf(row: { details?: { api_name?: unknown } } | null | undefined) {
+  const name = row?.details?.api_name;
+  return typeof name === "string" && name ? `(field ${name})` : "";
 }
 
 type RowResult = {
@@ -113,7 +120,7 @@ type RowResult = {
 function firstRow(json: { data?: RowResult[] } | null): ZohoResult<RowResult> {
   const row = json?.data?.[0];
   if (!row) return fail("http", "Zoho returned no result row");
-  if (row.status !== "success") return fail("http", `Zoho refused the record: ${row.code ?? ""} ${row.message ?? ""}`.trim());
+  if (row.status !== "success") return fail("http", `Zoho refused the record: ${[row.code, row.message, fieldOf(row)].filter(Boolean).join(" ")}`.trim());
   return { ok: true, data: row };
 }
 

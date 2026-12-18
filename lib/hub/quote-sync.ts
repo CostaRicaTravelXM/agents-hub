@@ -5,7 +5,7 @@ import type { Tables } from "@/lib/database.types";
 import { buildAgentsHubZohoLead } from "@/lib/hub/crm-payload";
 import { flushOutbox } from "@/lib/hub/email-outbox";
 import { isQuoteStatus, statusFromZoho, travelersLabel, tripDates, zohoStage, type QuoteStatus } from "@/lib/hub/quote-stages";
-import { INDEPENDENT_ACCOUNT, INDEPENDENT_COMPANY, QUOTE_TAG, ZOHO_LAYOUTS, buildZohoDeal } from "@/lib/zoho/fields";
+import { ADVISOR_ACCOUNT, HOST_AFFILIATED_FIELD, INDEPENDENT_ACCOUNT, INDEPENDENT_COMPANY, QUOTE_TAG, ZOHO_LAYOUTS, buildZohoDeal } from "@/lib/zoho/fields";
 import {
   addNote,
   addTags,
@@ -27,7 +27,7 @@ type Quote = Tables<"hub_quote_requests">;
 type AdvisorProfile = Pick<Tables<"profiles">, "id" | "email" | "role" | "full_name" | "first_name" | "last_name" | "company" | "phone" | "is_independent">;
 
 export type AdvisorTarget = { contactId: string; accountId: string | null; ownerId: string | null; notice: string | null };
-type SavedTarget = { zoho_contact_id: string | null; zoho_account_id: string | null; zoho_owner_id: string | null };
+type SavedTarget = { zoho_contact_id: string | null; zoho_account_id: string | null; zoho_owner_id: string | null; answers?: unknown };
 
 const idOf = (v: unknown) => (v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string" ? (v as { id: string }).id : null);
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -40,16 +40,38 @@ const failed = (message: string): ZohoResult<never> => ({ ok: false, reason: "ht
  */
 const isPlaceholderCompany = (company: string) => !company || company.toLowerCase() === INDEPENDENT_COMPANY.toLowerCase();
 
-async function resolveAccount(agency: string, advisorEmail: string): Promise<ZohoResult<{ id: string; created: boolean }>> {
-  const name = isPlaceholderCompany(agency) ? INDEPENDENT_ACCOUNT : agency;
+/** Says which step Zoho refused, so the reason in Admin can be acted on without opening Zoho. */
+const at = <T>(step: string, result: ZohoResult<T>): ZohoResult<T> => (result.ok ? result : { ...result, message: `${step}: ${result.message}` });
+
+/**
+ * Whether the advisor works under a host agency: what they answered in the Hub,
+ * else what their Zoho record says. The Hub's answer goes first because the
+ * form only asks what Zoho did not know, and an imported record can be wrong.
+ */
+function underHostAgency(hubAnswers: unknown, record: Record<string, unknown>): boolean {
+  const answered = hubAnswers && typeof hubAnswers === "object" ? (hubAnswers as Record<string, unknown>).host_affiliated : null;
+  if (answered === "yes") return true;
+  if (answered === "no") return false;
+  const inZoho = record[HOST_AFFILIATED_FIELD];
+  return inZoho === true || str(inZoho).toLowerCase() === "yes";
+}
+
+async function resolveAccount(agency: string, advisorEmail: string, underHost: boolean): Promise<ZohoResult<{ id: string; created: boolean }>> {
+  const shared = isPlaceholderCompany(agency);
+  const name = shared ? INDEPENDENT_ACCOUNT : agency;
   const existing = await findAccountByName(name);
-  if (!existing.ok) return existing;
+  if (!existing.ok) return at("Account not looked up", existing);
   if (existing.data) return { ok: true, data: { id: existing.data.id, created: false } };
-  return createAccount({
-    Account_Name: name.slice(0, 200),
-    Layout: { id: ZOHO_LAYOUTS.accountsTravelAgents },
-    Description: `Added by the Agents Hub when ${advisorEmail} asked for a quote. Please check the name.`,
-  });
+  return at(
+    "Account not created",
+    await createAccount({
+      Account_Name: name.slice(0, 200),
+      Layout: { id: ZOHO_LAYOUTS.accountsTravelAgents },
+      // Mandatory on this layout: Zoho answers MANDATORY_NOT_FOUND without it.
+      [ADVISOR_ACCOUNT.field]: underHost && !shared ? ADVISOR_ACCOUNT.underHost : ADVISOR_ACCOUNT.independent,
+      Description: `Added by the Agents Hub when ${advisorEmail} asked for a quote. Please check the name.`,
+    }),
+  );
 }
 
 /**
@@ -71,27 +93,28 @@ export async function ensureAdvisorContact(profile: AdvisorProfile, saved: Saved
   }
   const email = profile.email;
   const ownAgency = profile.is_independent ? "" : str(profile.company);
+  const hubAnswers = saved?.answers;
 
-  const contact = await findRecordByEmail("Contacts", email, ["Account_Name", "Owner"]);
+  const contact = at("Contact not looked up", await findRecordByEmail("Contacts", email, CONTACT_FIELDS));
   if (!contact.ok) return contact;
-  if (contact.data) return fromContact(contact.data.id, contact.data.record, ownAgency, email);
+  if (contact.data) return fromContact(contact.data.id, contact.data.record, ownAgency, email, hubAnswers);
 
-  let lead = await findRecordByEmail("Leads", email, ["Company", "Owner"]);
+  let lead = at("Lead not looked up", await findRecordByEmail("Leads", email, ["Company", "Owner", HOST_AFFILIATED_FIELD]));
   if (!lead.ok) return lead;
   if (!lead.data) {
     // Sign-up has not reached Zoho yet: the Lead is made the way sign-up makes it.
-    const created = await createLead({ ...buildAgentsHubZohoLead(profile, email), Layout: { id: ZOHO_LAYOUTS.leadsTravelAgents } });
+    const created = at("Lead not created", await createLead({ ...buildAgentsHubZohoLead(profile, email), Layout: { id: ZOHO_LAYOUTS.leadsTravelAgents } }));
     if (!created.ok) return created;
     if (created.data.module === "Contacts") {
-      const again = await findRecordByEmail("Contacts", email, ["Account_Name", "Owner"]);
+      const again = at("Contact not looked up", await findRecordByEmail("Contacts", email, CONTACT_FIELDS));
       if (!again.ok) return again;
-      return again.data ? fromContact(again.data.id, again.data.record, ownAgency, email) : failed("Zoho has this email as a Contact but it cannot be read yet");
+      return again.data ? fromContact(again.data.id, again.data.record, ownAgency, email, hubAnswers) : failed("Zoho has this email as a Contact but it cannot be read yet");
     }
     lead = { ok: true, data: { module: "Leads", id: created.data.id, record: { Company: ownAgency } } };
   }
 
   const agency = str(lead.data!.record.Company) || ownAgency;
-  const account = await resolveAccount(agency, email);
+  const account = await resolveAccount(agency, email, underHostAgency(hubAnswers, lead.data!.record));
   if (!account.ok) return account;
   // Zoho only converts a Lead into an Account that carries the Lead's company name.
   // "Independent" is a placeholder the Hub itself wrote (the field is mandatory), so
@@ -100,12 +123,12 @@ export async function ensureAdvisorContact(profile: AdvisorProfile, saved: Saved
     const renamed = await updateRecord("Leads", lead.data!.id, { Company: INDEPENDENT_ACCOUNT });
     if (!renamed.ok) return failed(`The Lead could not be prepared for conversion: ${renamed.message}`);
   }
-  const converted = await convertLead(lead.data!.id, account.data.id);
+  const converted = at("Lead not converted", await convertLead(lead.data!.id, account.data.id));
   if (!converted.ok) return converted;
   if ("alreadyConverted" in converted.data) {
-    const again = await findRecordByEmail("Contacts", email, ["Account_Name", "Owner"]);
+    const again = at("Contact not looked up", await findRecordByEmail("Contacts", email, CONTACT_FIELDS));
     if (!again.ok) return again;
-    return again.data ? fromContact(again.data.id, again.data.record, ownAgency, email) : failed("The Lead was converted in Zoho but its Contact cannot be read yet");
+    return again.data ? fromContact(again.data.id, again.data.record, ownAgency, email, hubAnswers) : failed("The Lead was converted in Zoho but its Contact cannot be read yet");
   }
   return {
     ok: true,
@@ -118,7 +141,9 @@ export async function ensureAdvisorContact(profile: AdvisorProfile, saved: Saved
   };
 }
 
-async function fromContact(contactId: string, record: Record<string, unknown>, ownAgency: string, email: string): Promise<ZohoResult<AdvisorTarget>> {
+const CONTACT_FIELDS = ["Account_Name", "Owner", HOST_AFFILIATED_FIELD] as const;
+
+async function fromContact(contactId: string, record: Record<string, unknown>, ownAgency: string, email: string, hubAnswers: unknown): Promise<ZohoResult<AdvisorTarget>> {
   const ownerId = idOf(record.Owner);
   const notices: string[] = [];
   // A Lead with the same email next to the Contact is left alone and pointed out to the team.
@@ -127,7 +152,7 @@ async function fromContact(contactId: string, record: Record<string, unknown>, o
 
   let accountId = idOf(record.Account_Name);
   if (!accountId) {
-    const account = await resolveAccount(ownAgency, email);
+    const account = await resolveAccount(ownAgency, email, underHostAgency(hubAnswers, record));
     if (!account.ok) return account;
     accountId = account.data.id;
     // Only the empty Account is filled; nothing else on the Contact is touched.
@@ -197,7 +222,7 @@ async function sendQuote(supabase: Service, q: Quote): Promise<Partial<Quote>> {
   let dealId = q.zoho_deal_id;
 
   if (!dealId) {
-    const { data: saved } = await supabase.from("agent_verifications").select("zoho_contact_id, zoho_account_id, zoho_owner_id").eq("user_id", q.agent_id).maybeSingle();
+    const { data: saved } = await supabase.from("agent_verifications").select("zoho_contact_id, zoho_account_id, zoho_owner_id, answers").eq("user_id", q.agent_id).maybeSingle();
     const target = await ensureAdvisorContact(advisor, saved);
     if (!target.ok) return { crm_sync_error: `Advisor not ready in Zoho: ${target.message}`.slice(0, 1000) };
     await supabase

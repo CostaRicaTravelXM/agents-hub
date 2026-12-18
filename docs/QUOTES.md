@@ -62,6 +62,10 @@ Before the first Booking, the Hub makes sure the advisor is a Contact under an A
 
 **Which Account:** the one whose name is exactly the advisor's agency (the Lead's Company, else the agency on the Hub profile). An advisor with no agency goes under "Independent Travel Consultant". When no Account has that name, the Hub creates one on the Travel Agents layout and says so in Admin, so the team can check for a duplicate. A name that only looks similar is never matched. The host agency is not used as the advisor's Account.
 
+**Partner Entity Type of a new Account:** the field (`Partner_Type`) is mandatory on that layout ("B2B Partners" in Zoho), and Zoho refuses the Account without it. The Hub sends "Travel Agent under host agency" when the advisor has a host agency and "Independent Travel Agent" when not. It goes by the advisor's answer in the Hub profile, and by the Lead or Contact in Zoho only when the Hub never asked. An Account that already exists is never changed.
+
+**When Zoho refuses a step,** the reason in Admin names the step and the field, for example "Account not created: … MANDATORY_NOT_FOUND required field not found (field Partner_Type)".
+
 The Contact, Account and owner are saved on `agent_verifications` (`zoho_contact_id`, `zoho_account_id`, `zoho_owner_id`). The advisor's next quotes ask Zoho nothing about them.
 
 ### The Booking
