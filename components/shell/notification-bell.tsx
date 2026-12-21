@@ -135,7 +135,7 @@ export function NotificationBell({ userId, initial, className }: { userId: strin
           align="end"
           sideOffset={8}
           collisionPadding={12}
-          className="z-50 flex max-h-[min(560px,calc(100dvh-96px))] w-[min(400px,calc(100vw-24px))] flex-col rounded-lg bg-card shadow-raised data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)]"
+          className="z-50 flex max-h-[min(560px,calc(100dvh-96px))] w-[min(400px,calc(100vw-24px))] origin-(--radix-popover-content-transform-origin) flex-col rounded-lg bg-card shadow-raised data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)]"
         >
           <div className="flex items-center justify-between gap-3 border-b border-line px-4 py-3">
             <h2 className="font-ui text-[18px] font-semibold text-ink">Notifications</h2>
