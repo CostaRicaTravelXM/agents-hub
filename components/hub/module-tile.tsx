@@ -22,6 +22,7 @@ export function ModuleTile({ item, count, className }: { item: HubNavItem; count
       </span>
       <span className="mt-4 block font-ui text-[17px] leading-tight font-semibold tracking-[-0.01em] text-ink md:text-[20px]">
         {item.label}
+        {item.badge ? <span className="ml-2 inline-flex h-6 items-center rounded-pill bg-primary px-2 align-[2px] text-[13px] leading-none font-semibold tracking-normal text-white">{item.badge}</span> : null}
         {item.external ? <ExternalLink aria-hidden className="ml-1.5 inline size-4 stroke-[2] align-[-1px] text-muted" /> : null}
       </span>
       <span className="mt-1 block text-[15px] leading-snug text-muted md:text-[16px]">{detail}</span>

@@ -17,6 +17,8 @@ export function DialogContent({
   children,
   className,
   side,
+  quiet,
+  onCloseAutoFocus,
 }: {
   title: string;
   description?: string;
@@ -27,19 +29,31 @@ export function DialogContent({
    * "panel" slides up on a phone and in from the right on larger screens.
    */
   side?: "center" | "sheet" | "right" | "panel";
+  /** Opened or closed from the keyboard: the dialog only fades, it does not travel. */
+  quiet?: boolean;
+  /** Where focus goes when the dialog closes, for a dialog opened without a DialogTrigger. */
+  onCloseAutoFocus?: (event: Event) => void;
 }) {
+  // Each dialog leaves the way it came, faster than it arrived.
+  const fade = "data-[state=open]:animate-[xm-fade_200ms_var(--ease-standard)] data-[state=closed]:animate-[xm-fade-out_120ms_var(--ease-standard)_forwards]";
+  const pop = "data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)] data-[state=closed]:animate-[xm-pop-out_120ms_var(--ease-standard)_forwards]";
+  const up = "data-[state=open]:animate-[xm-slide-up_340ms_var(--ease-standard)] data-[state=closed]:animate-[xm-slide-down_200ms_var(--ease-standard)_forwards]";
+  const left = "data-[state=open]:animate-[xm-slide-left_340ms_var(--ease-standard)] data-[state=closed]:animate-[xm-slide-right_200ms_var(--ease-standard)_forwards]";
+  const mdPop = "md:data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)] md:data-[state=closed]:animate-[xm-pop-out_120ms_var(--ease-standard)_forwards]";
+  const mdLeft = "md:data-[state=open]:animate-[xm-slide-left_340ms_var(--ease-standard)] md:data-[state=closed]:animate-[xm-slide-right_200ms_var(--ease-standard)_forwards]";
   const layout =
     side === "panel"
-      ? "inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl data-[state=open]:animate-[xm-slide-up_340ms_var(--ease-standard)] md:inset-x-auto md:inset-y-0 md:right-0 md:h-full md:max-h-none md:w-[440px] md:rounded-t-none md:rounded-l-xl md:data-[state=open]:animate-[xm-slide-left_340ms_var(--ease-standard)]"
+      ? cn("inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl md:inset-x-auto md:inset-y-0 md:right-0 md:h-full md:max-h-none md:w-[440px] md:rounded-t-none md:rounded-l-xl", quiet ? fade : [up, mdLeft])
       : side === "right"
-      ? "inset-y-0 right-0 h-full w-[min(420px,100vw)] rounded-l-xl data-[state=open]:animate-[xm-slide-left_340ms_var(--ease-standard)]"
-      : side === "sheet"
-        ? "inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl md:inset-x-auto md:bottom-auto md:top-1/2 md:left-1/2 md:w-[min(560px,calc(100vw-32px))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg data-[state=open]:animate-[xm-slide-up_340ms_var(--ease-standard)] md:data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)]"
-        : "top-1/2 left-1/2 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-lg data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)]";
+        ? cn("inset-y-0 right-0 h-full w-[min(420px,100vw)] rounded-l-xl", quiet ? fade : left)
+        : side === "sheet"
+          ? cn("inset-x-0 bottom-0 max-h-[88dvh] rounded-t-xl md:inset-x-auto md:bottom-auto md:top-1/2 md:left-1/2 md:w-[min(560px,calc(100vw-32px))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-lg", quiet ? fade : [up, mdPop])
+          : cn("top-1/2 left-1/2 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-lg", quiet ? fade : pop);
   return (
     <RDialog.Portal>
-      <RDialog.Overlay className="xm-scrim fixed inset-0 z-50 data-[state=open]:animate-[xm-fade_200ms_var(--ease-standard)]" />
+      <RDialog.Overlay className="xm-scrim fixed inset-0 z-50 data-[state=open]:animate-[xm-fade_200ms_var(--ease-standard)] data-[state=closed]:animate-[xm-fade-out_120ms_var(--ease-standard)_forwards]" />
       <RDialog.Content
+        onCloseAutoFocus={onCloseAutoFocus}
         className={cn("fixed z-50 flex flex-col overflow-hidden bg-card shadow-raised outline-none", layout, className)}
       >
         <div className="flex items-start justify-between gap-4 px-5 pt-5 pb-3 md:px-6">
@@ -53,7 +67,7 @@ export function DialogContent({
           </div>
           <RDialog.Close
             aria-label="Close"
-            className="-mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-pill bg-sunken text-ink transition-colors duration-120 ease-standard hover:bg-line"
+            className="-mt-1 -mr-2 grid size-11 shrink-0 place-items-center rounded-pill bg-sunken text-ink transition-[background-color,scale] duration-120 ease-standard hover:bg-line active:scale-[.96]"
           >
             <X className="size-5 stroke-[1.75]" aria-hidden />
           </RDialog.Close>
@@ -91,7 +105,7 @@ export function Confirm({
           <RAlert.Title className="xm-subtitle-sm">{title}</RAlert.Title>
           {body ? <RAlert.Description className="mt-2 text-[15px] text-muted">{body}</RAlert.Description> : null}
           <div className="mt-6 flex justify-end gap-3">
-            <RAlert.Cancel className="inline-flex h-12 items-center rounded-pill px-5 font-ui text-[16px] font-semibold text-ink transition-colors duration-120 ease-standard hover:bg-sunken">
+            <RAlert.Cancel className="inline-flex h-12 items-center rounded-pill px-5 font-ui text-[16px] font-semibold whitespace-nowrap text-ink transition-[background-color,scale] duration-120 ease-standard hover:bg-sunken active:scale-[.98]">
               Cancel
             </RAlert.Cancel>
             <button
@@ -104,7 +118,7 @@ export function Confirm({
                 })
               }
               className={cn(
-                "inline-flex h-12 items-center rounded-pill px-5 font-ui text-[16px] font-semibold transition-colors duration-120 ease-standard active:translate-y-px disabled:opacity-[.42]",
+                "inline-flex h-12 items-center rounded-pill px-5 font-ui text-[16px] font-semibold whitespace-nowrap transition-[background-color,scale] duration-120 ease-standard active:scale-[.98] disabled:opacity-[.42] disabled:active:scale-100",
                 destructive ? "bg-danger text-white hover:bg-[#a84e2b]" : "bg-primary text-white hover:bg-primary-hover",
               )}
             >

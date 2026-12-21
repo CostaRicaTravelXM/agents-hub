@@ -17,6 +17,8 @@ const PROTECTED = [
   "/read",
   "/marketing",
   "/tools",
+  "/travel-essentials",
+  "/faqs",
   "/profile",
   "/welcome",
   "/admin",

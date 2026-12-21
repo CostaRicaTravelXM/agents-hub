@@ -3,7 +3,7 @@ import Link from "next/link";
 import { requireAdmin } from "@/lib/auth";
 import { listRoles, roleLabel, roleOptions } from "@/lib/roles";
 import { createServiceClient } from "@/lib/supabase/server";
-import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
+import { AdminHeader, Table, Td, TdMain, Th } from "@/components/admin/ui";
 import { AddTeamMember } from "@/components/admin/add-team-member";
 import { ResendInvite } from "@/components/admin/invite-agent";
 import { Badge, EmptyState, StatusDot } from "@/components/ui/surface";
@@ -65,13 +65,17 @@ export default async function TeamPage() {
           <tbody>
             {team.map((p) => (
               <tr key={p.id} className="transition-colors duration-120 hover:bg-page">
-                <Td>
-                  <Link href={`/admin/agents/${p.id}`} className="font-semibold text-ink hover:text-link">
-                    {p.full_name ?? p.email}
-                  </Link>
-                  {p.id === viewer.id ? <span className="ml-2 text-[13px] text-muted">(you)</span> : null}
-                  <p className="text-[13px] text-muted">{p.email}</p>
-                </Td>
+                <TdMain>
+                  <p className="flex items-baseline gap-2">
+                    <Link href={`/admin/agents/${p.id}`} title={p.full_name ?? p.email} className="min-w-0 truncate font-semibold text-ink hover:text-link">
+                      {p.full_name ?? p.email}
+                    </Link>
+                    {p.id === viewer.id ? <span className="shrink-0 text-[13px] text-muted">(you)</span> : null}
+                  </p>
+                  <p className="truncate text-[13px] text-muted" title={p.email}>
+                    {p.email}
+                  </p>
+                </TdMain>
                 <Td>
                   <Badge tone={p.role === "admin" ? "inverse" : "neutral"}>{roleLabel(p, names)}</Badge>
                 </Td>

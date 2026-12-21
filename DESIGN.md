@@ -298,7 +298,7 @@ In the tokens, `--text-*` names are colours and font sizes are `--fs-*`, because
 
 ## Layout
 
-The app is one column with the floating bar below 1024px, which covers phones and an iPad held upright, and a 264px sticky sidebar plus content from 1024px. There is no top bar in the app shell: the page runs to the top of the screen, respecting the safe area. Content sits in a container of at most 1200px with a 16px gutter, widening to 32px from 768px.
+The app is one column with the floating bar below 1024px, which covers phones and an iPad held upright, and a 296px sticky sidebar plus content from 1024px (wide enough for the longest label and its badge on one line beside a scrollbar). There is no top bar in the app shell: the page runs to the top of the screen, respecting the safe area. Content sits in a container of at most 1200px with a 16px gutter, widening to 32px from 768px.
 
 Breakpoints are Tailwind's defaults (640, 768, 1024, 1280), plus 360px for the tab label. Spacing follows a 4px base. Home sections are separated by 40 to 56px, and page headers by 28 to 40px.
 

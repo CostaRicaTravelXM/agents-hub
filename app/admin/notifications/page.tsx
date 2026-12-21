@@ -89,7 +89,7 @@ export default async function AdminNotificationsPage({ searchParams }: PageProps
                       {canSend ? (
                         <Link
                           href={againHref(b.id!)}
-                          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-pill border border-line bg-card px-4 font-ui text-[15px] font-semibold whitespace-nowrap text-ink transition-colors duration-120 ease-standard hover:border-ink"
+                          className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 self-start rounded-pill border border-control bg-card px-4 font-ui text-[15px] font-semibold whitespace-nowrap text-ink transition-colors duration-120 ease-standard hover:border-ink"
                         >
                           <RotateCcw aria-hidden className="size-4 stroke-[2]" /> Send again
                           <span className="sr-only">: {b.title}</span>

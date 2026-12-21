@@ -220,6 +220,10 @@ test("a quote from request to accepted, with bell and email on every change", as
   await staff.getByRole("button", { name: "Send new version" }).click();
   await expect(staff.getByText("Quote ready", { exact: true }).first()).toBeVisible();
 
+  // The same card reads from the team's side in Admin and from the advisor's side in the Hub.
+  await expect(staff.getByRole("heading", { name: "Quote sent to the advisor, version 2" })).toBeVisible();
+  await expect(staff.getByRole("heading", { name: /^Your quote/ })).toHaveCount(0);
+
   await advisor.reload();
   await expect(advisor.getByRole("heading", { name: "Your quote, version 2" })).toBeVisible();
   await expect(advisor.getByText("$8,900")).toBeVisible();

@@ -26,8 +26,13 @@ export function InterestPage({
 }) {
   return (
     <Page className="max-w-[880px]">
-      <Link href={back.href} className="inline-flex h-11 items-center gap-1 rounded-pill bg-sunken pr-4 pl-2.5 font-ui text-[15px] font-semibold text-ink transition-colors duration-120 ease-standard hover:bg-line">
-        <ChevronLeft aria-hidden className="size-5 stroke-[2]" /> {back.label}
+      {/* One line, and clear of the bell that floats top right. */}
+      <Link
+        href={back.href}
+        title={back.label}
+        className="flex h-11 w-fit max-w-[calc(100%-3.75rem)] items-center gap-1 rounded-pill bg-sunken pr-4 pl-2.5 font-ui text-[15px] font-semibold text-ink transition-colors duration-120 ease-standard hover:bg-line lg:max-w-full"
+      >
+        <ChevronLeft aria-hidden className="size-5 shrink-0 stroke-[2]" /> <span className="min-w-0 truncate">{back.label}</span>
       </Link>
       <h1 className="xm-title mt-4">{heading}</h1>
       <p className="xm-lead mt-3 text-muted">

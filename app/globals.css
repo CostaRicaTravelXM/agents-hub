@@ -549,3 +549,113 @@
     animation-duration: 0s !important;
   }
 }
+
+/*
+ * Entrances and scroll reveals (Travel Essentials). Same curve and durations as everything
+ * else; the reduced-motion rule above already turns them into an instant change.
+ */
+/* A hero's words, then its action, then its photo. The delay is set on the element itself. */
+.xm-enter {
+  animation: xm-rise var(--duration-slow) var(--ease-standard) both;
+}
+@keyframes xm-photo-in {
+  from {
+    opacity: 0;
+    scale: 1.03;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+.xm-enter-photo {
+  animation: xm-photo-in var(--duration-slow) var(--ease-standard) 110ms both;
+}
+/* A detail page's title sheet: the title first, the facts and the lead just behind it. */
+.xm-enter-title [data-slot="detail-title"] > * {
+  animation: xm-rise var(--duration-slow) var(--ease-standard) both;
+}
+.xm-enter-title [data-slot="detail-title"] > :not(h1) {
+  animation-delay: 70ms;
+}
+/*
+ * The card photo travelling to the hero (and back). The two have different shapes, so both
+ * pictures fill the moving frame and crop instead of stretching or spilling over the title.
+ */
+::view-transition-group(.xm-cover) {
+  overflow: clip;
+  border-radius: var(--radius-lg);
+}
+::view-transition-old(.xm-cover),
+::view-transition-new(.xm-cover) {
+  height: 100%;
+  object-fit: cover;
+}
+/* The way back and the title sheet sit over the photo, so they stay over it while it travels. */
+.xm-enter-title [data-slot="detail-back"] {
+  view-transition-name: xm-detail-back;
+}
+.xm-enter-title [data-slot="detail-sheet"] {
+  view-transition-name: xm-detail-sheet;
+}
+/* The phone action bar comes up once, from behind the tab bar, instead of appearing. */
+@keyframes xm-bar-in {
+  from {
+    translate: 0 72px;
+  }
+  to {
+    translate: 0 0;
+  }
+}
+.xm-bar-in {
+  animation: xm-bar-in var(--duration-slow) var(--ease-standard) 120ms both;
+}
+/*
+ * Scroll reveal. "pending" is only ever set by script (components/hub/essentials-motion.tsx),
+ * on elements that start below the screen, so without script everything is visible.
+ */
+[data-reveal-state="pending"] {
+  opacity: 0;
+  translate: 0 12px;
+}
+[data-reveal-state="in"] {
+  transition:
+    opacity var(--duration-slow) var(--ease-standard),
+    translate var(--duration-slow) var(--ease-standard);
+}
+/* Dialogs leave faster than they arrive, the way they came. */
+@keyframes xm-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes xm-pop-out {
+  to {
+    opacity: 0;
+    scale: 0.98;
+  }
+}
+@keyframes xm-slide-down {
+  to {
+    transform: translateY(100%);
+  }
+}
+@keyframes xm-slide-right {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xm-enter,
+  .xm-enter-photo,
+  .xm-bar-in,
+  .xm-enter-title [data-slot="detail-title"] > * {
+    animation-delay: 0s !important;
+  }
+}
+@media print {
+  [data-reveal-state] {
+    opacity: 1 !important;
+    translate: none !important;
+  }
+}

@@ -34,7 +34,8 @@ test.describe("roles and permissions", () => {
       await expect(page.getByRole("heading", { name: "Roles", level: 1 })).toBeVisible();
 
       // Admin is shown but locked.
-      await page.getByRole("link", { name: "Admin", exact: true }).click();
+      // Inside the page: the navigation has its own "Admin" link, in the Agents view / Admin switch.
+      await page.getByRole("main").getByRole("link", { name: "Admin", exact: true }).click();
       await expect(page.getByText("This role cannot be changed, so nobody can lock themselves out.")).toBeVisible();
       await expect(page.getByRole("checkbox", { name: "Books: Delete" })).toBeDisabled();
       await expect(page.getByRole("button", { name: "Save role" })).toHaveCount(0);

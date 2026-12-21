@@ -9,7 +9,7 @@ export type Action = (typeof ACTIONS)[number];
 
 export const ACTION_LABEL: Record<Action, string> = { read: "View", create: "Create", update: "Edit", delete: "Delete" };
 
-export type ModuleKey = "overview" | "reports" | "courses" | "categories" | "agents" | "groups" | "quotes" | "notifications" | "fam_trips" | "offers" | "books" | "links";
+export type ModuleKey = "overview" | "reports" | "courses" | "categories" | "agents" | "groups" | "quotes" | "notifications" | "fam_trips" | "offers" | "books" | "links" | "faqs" | "travel_essentials";
 
 export type ModuleDef = {
   key: ModuleKey;
@@ -85,6 +85,8 @@ export const MODULE_GROUPS: ModuleGroup[] = [
       { key: "offers", label: "Offers", hint: "Current offers and their files.", href: "/admin/offers", actions: ALL },
       { key: "books", label: "Books", hint: "PDF guides agents read page by page.", href: "/admin/books", actions: ALL },
       { key: "links", label: "Links", hint: "Marketing links and shared folders.", href: "/admin/links", actions: ALL },
+      { key: "travel_essentials", label: "Travel Essentials", hint: "Amazon packing-list collections: the guides, covers and links.", href: "/admin/travel-essentials", actions: ALL },
+      { key: "faqs", label: "FAQs", hint: "Questions and answers for advisors, and their categories.", href: "/admin/faqs", actions: ALL },
     ],
   },
 ];

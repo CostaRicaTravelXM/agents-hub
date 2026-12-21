@@ -3,7 +3,7 @@ import Link from "next/link";
 import { Download, Search } from "lucide-react";
 import { can, requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
+import { AdminHeader, Table, Td, TdMain, Th } from "@/components/admin/ui";
 import { InviteAgent } from "@/components/admin/invite-agent";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, ProgressBar } from "@/components/ui/surface";
@@ -100,14 +100,16 @@ export default async function AgentsPage({ searchParams }: PageProps<"/admin/age
           <tbody>
             {people.map((p) => (
               <tr key={p.id} className="transition-colors duration-120 hover:bg-page">
-                <Td>
-                  <Link href={`/admin/agents/${p.id}`} className="font-semibold text-ink hover:text-link">
+                <TdMain>
+                  <Link href={`/admin/agents/${p.id}`} title={p.full_name ?? p.email ?? undefined} className="block truncate font-semibold text-ink hover:text-link">
                     {p.full_name ?? p.email}
                   </Link>
-                  <p className="text-[13px] text-muted">{p.email}</p>
+                  <p className="truncate text-[13px] text-muted" title={p.email ?? undefined}>
+                    {p.email}
+                  </p>
                   {p.role !== "agent" && p.role ? <Badge tone="inverse" className="mt-1">{p.role === "admin" ? "Admin" : "Team"}</Badge> : null}
-                </Td>
-                <Td>
+                </TdMain>
+                <Td className="min-w-[132px]">
                   {p.company ?? "–"}
                   <p className="text-[13px] text-muted">{p.country}</p>
                 </Td>

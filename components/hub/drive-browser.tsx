@@ -185,7 +185,7 @@ export function DriveBrowser({ items, basePath, folderPath }: { items: DriveItem
                 <span className="grid size-12 shrink-0 place-items-center rounded-md bg-rose/15 text-ink">
                   <Folder aria-hidden className="size-6 stroke-[1.75]" />
                 </span>
-                <span className="mt-3 line-clamp-3 font-ui text-[17px] leading-tight font-semibold tracking-[-0.01em] text-ink">{displayName(f.name)}</span>
+                <span className="mt-3 line-clamp-3 font-ui text-[17px] [overflow-wrap:anywhere] leading-tight font-semibold tracking-[-0.01em] text-ink">{displayName(f.name)}</span>
               </Link>
             </li>
           ))}

@@ -151,15 +151,15 @@ export default async function DashboardPage() {
           <ul className="divide-y divide-line">
             {quotes.map((q) => (
               <li key={q.id}>
-                <Link href={`/quotes/${q.id}`} className="group flex min-h-[88px] items-center gap-4 py-3">
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      {q.agent_unread ? <span aria-hidden className="size-2.5 shrink-0 rounded-pill bg-primary" /> : null}
-                      <span className="line-clamp-1 font-ui text-[17px] leading-snug font-semibold text-ink">{q.title}</span>
+                <Link href={`/quotes/${q.id}`} className="group flex min-h-[88px] flex-col items-start gap-3 py-3 sm:flex-row sm:items-center sm:gap-4">
+                  <span className="w-full min-w-0 sm:w-auto sm:flex-1">
+                    <span className="flex items-baseline gap-2">
+                      {q.agent_unread ? <span aria-hidden className="size-2.5 shrink-0 -translate-y-px rounded-pill bg-primary" /> : null}
+                      <span className="line-clamp-2 break-words sm:line-clamp-1 font-ui text-[17px] leading-snug font-semibold text-ink">{q.title}</span>
                     </span>
                     <span className="mt-1 block text-[15px] text-muted">{q.agent_unread ? "New from TravelXM. " : ""}{isQuoteStatus(q.status) ? QUOTE_STAGES[q.status].next : ""}</span>
                   </span>
-                  <StageBadge status={q.status} className="shrink-0" />
+                  <StageBadge status={q.status} />
                   <ChevronRight aria-hidden className="hidden size-5 shrink-0 stroke-[2] text-muted transition-[translate] duration-200 ease-standard group-hover:translate-x-0.5 sm:block" />
                 </Link>
               </li>

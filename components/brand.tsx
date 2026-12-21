@@ -19,7 +19,7 @@ export function LogoBadge({ size = 64, className, priority }: { size?: number; c
 /** Typographic name for places the badge does not fit (branding §4.7). */
 export function Wordmark({ className, tone = "ink" }: { className?: string; tone?: "ink" | "cloudy" }) {
   return (
-    <span className={cn("inline-flex flex-col leading-none", className)}>
+    <span className={cn("inline-flex flex-col leading-none whitespace-nowrap", className)}>
       <span className={cn("font-ui text-[19px] font-bold tracking-[-0.02em]", tone === "ink" ? "text-ink" : "text-white")}>TravelXM</span>
       <span className={cn("mt-1 font-ui text-[15px] font-medium", tone === "ink" ? "text-muted" : "text-white/85")}>Agents Hub</span>
     </span>

@@ -32,8 +32,8 @@ export function DetailHero({
   return (
     <section className="relative isolate">
       <div className="relative h-[280px] overflow-hidden bg-inverse md:h-[400px] lg:h-[min(400px,42dvh)]">
-        {viewTransitionName ? <ViewTransition name={viewTransitionName}>{cover}</ViewTransition> : cover}
-        <div className="absolute inset-x-0 top-0 z-10">
+        {viewTransitionName ? <ViewTransition name={viewTransitionName} share="xm-cover">{cover}</ViewTransition> : cover}
+        <div className="absolute inset-x-0 top-0 z-10" data-slot="detail-back">
           <div className="xm-container pt-[calc(1rem+env(safe-area-inset-top))] md:pt-[calc(1.5rem+env(safe-area-inset-top))] lg:pt-6">
             <Link
               href={back.href}
@@ -44,8 +44,8 @@ export function DetailHero({
           </div>
         </div>
       </div>
-      <div className="relative z-10 -mt-8 rounded-t-xl bg-page pt-7 md:-mt-10 md:pt-10">
-        <div className="xm-container">
+      <div className="relative z-10 -mt-8 rounded-t-xl bg-page pt-7 md:-mt-10 md:pt-10" data-slot="detail-sheet">
+        <div className="xm-container" data-slot="detail-title">
           <h1 className="xm-title max-w-4xl">{title}</h1>
           {facts.length ? (
             <ul className="mt-4 flex flex-wrap gap-2">

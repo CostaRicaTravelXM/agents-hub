@@ -120,7 +120,10 @@ export function RichTextEditor({ value, onChange, label }: { value: unknown; onC
           </button>
         </div>
       ) : null}
-      <EditorContent editor={editor} />
+      {/* The editor mounts after the page loads; its room is kept so the fields below do not jump. */}
+      <div className="min-h-[320px]">
+        <EditorContent editor={editor} />
+      </div>
     </div>
   );
 }

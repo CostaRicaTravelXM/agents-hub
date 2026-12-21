@@ -47,7 +47,7 @@ export function StageControl({ quoteId, status }: { quoteId: number; status: Quo
   );
 }
 
-const modeTab = "inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-sm px-3 font-ui text-[15px] font-semibold transition-colors duration-120 ease-standard";
+const modeTab = "inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-sm px-2 whitespace-nowrap font-ui text-[15px] font-semibold transition-colors duration-120 ease-standard";
 
 /**
  * Send the quote. Two ways, one at a time: upload the PDF, or paste a link (the

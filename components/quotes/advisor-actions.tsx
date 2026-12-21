@@ -31,56 +31,61 @@ export function AdvisorActions({ quoteId, status }: { quoteId: number; status: Q
 
   if (!can.accept && !can.requestChanges && !can.cancel) return null;
   return (
-    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-      {can.accept ? (
-        <Confirm
-          trigger={
-            <Button size="lg" className="w-full sm:w-auto">
-              <Check aria-hidden /> Accept quote
-            </Button>
-          }
-          title="Accept this quote?"
-          body="We will take it as your client's go-ahead and send you the deposit details."
-          confirmLabel="Accept quote"
-          onConfirm={async () => {
-            await run("accept");
-          }}
-        />
-      ) : null}
-      {can.requestChanges ? (
-        <Dialog open={open} onOpenChange={setOpen}>
-          <DialogTrigger asChild>
-            <Button variant="secondary" size="lg" className="w-full sm:w-auto">
-              <PencilLine aria-hidden /> Request changes
-            </Button>
-          </DialogTrigger>
-          <DialogContent title="What should we change?">
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                startTransition(async () => {
-                  if (await run("request_changes", changes)) {
-                    setChanges("");
-                    setOpen(false);
-                  }
-                });
+    // The two answers to a quote share a row; cancelling sits apart below, so it is never tapped by mistake.
+    <div className="flex flex-col gap-3">
+      {can.accept || can.requestChanges ? (
+        <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
+          {can.accept ? (
+            <Confirm
+              trigger={
+                <Button size="lg" className="w-full sm:w-auto">
+                  <Check aria-hidden /> Accept quote
+                </Button>
+              }
+              title="Accept this quote?"
+              body="We will take it as your client's go-ahead and send you the deposit details."
+              confirmLabel="Accept quote"
+              onConfirm={async () => {
+                await run("accept");
               }}
-            >
-              <label htmlFor="quote-changes" className="sr-only">
-                What should we change?
-              </label>
-              <Textarea id="quote-changes" value={changes} onChange={(e) => setChanges(e.target.value)} rows={5} maxLength={4000} placeholder="For example: one room less, and a hotel closer to the beach." autoFocus />
-              <Button type="submit" size="lg" block className="mt-4" loading={pending} disabled={!changes.trim()}>
-                Send to TravelXM
-              </Button>
-            </form>
-          </DialogContent>
-        </Dialog>
+            />
+          ) : null}
+          {can.requestChanges ? (
+            <Dialog open={open} onOpenChange={setOpen}>
+              <DialogTrigger asChild>
+                <Button variant="secondary" size="lg" className="w-full sm:w-auto">
+                  <PencilLine aria-hidden /> Request changes
+                </Button>
+              </DialogTrigger>
+              <DialogContent title="What should we change?">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    startTransition(async () => {
+                      if (await run("request_changes", changes)) {
+                        setChanges("");
+                        setOpen(false);
+                      }
+                    });
+                  }}
+                >
+                  <label htmlFor="quote-changes" className="sr-only">
+                    What should we change?
+                  </label>
+                  <Textarea id="quote-changes" value={changes} onChange={(e) => setChanges(e.target.value)} rows={5} maxLength={4000} placeholder="For example: one room less, and a hotel closer to the beach." autoFocus />
+                  <Button type="submit" size="lg" block className="mt-4" loading={pending} disabled={!changes.trim()}>
+                    Send to TravelXM
+                  </Button>
+                </form>
+              </DialogContent>
+            </Dialog>
+          ) : null}
+        </div>
       ) : null}
       {can.cancel ? (
         <Confirm
           trigger={
-            <Button variant="ghost" size="lg" className="w-full sm:w-auto">
+            <Button variant="ghost" size="lg" className="w-full sm:-ml-5 sm:w-auto sm:self-start sm:px-5">
               Cancel request
             </Button>
           }

@@ -56,7 +56,7 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex min-h-7 items-center gap-1 rounded-pill px-3 font-ui text-[15px] font-semibold [&_svg]:size-4 [&_svg]:stroke-[2]",
+        "inline-flex min-h-7 items-center gap-1 rounded-pill px-3 font-ui text-[15px] font-semibold whitespace-nowrap [&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:stroke-[2]",
         badgeTones[tone],
         className,
       )}

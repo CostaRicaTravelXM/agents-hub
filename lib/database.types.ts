@@ -1173,6 +1173,128 @@ export type Database = {
           },
         ]
       }
+      hub_essentials: {
+        Row: {
+          amazon_url: string | null
+          created_at: string
+          description: string | null
+          guide: Json
+          id: string
+          image_alt: string | null
+          image_key: string | null
+          intro: string | null
+          layer: string
+          slug: string
+          sort_order: number
+          status: Database["public"]["Enums"]["course_status"]
+          title: string
+          updated_at: string
+        }
+        Insert: {
+          amazon_url?: string | null
+          created_at?: string
+          description?: string | null
+          guide?: Json
+          id?: string
+          image_alt?: string | null
+          image_key?: string | null
+          intro?: string | null
+          layer?: string
+          slug: string
+          sort_order?: number
+          status?: Database["public"]["Enums"]["course_status"]
+          title: string
+          updated_at?: string
+        }
+        Update: {
+          amazon_url?: string | null
+          created_at?: string
+          description?: string | null
+          guide?: Json
+          id?: string
+          image_alt?: string | null
+          image_key?: string | null
+          intro?: string | null
+          layer?: string
+          slug?: string
+          sort_order?: number
+          status?: Database["public"]["Enums"]["course_status"]
+          title?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      hub_faq_categories: {
+        Row: {
+          created_at: string
+          id: string
+          name: string
+          note: string | null
+          slug: string
+          sort_order: number
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          name: string
+          note?: string | null
+          slug: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          name?: string
+          note?: string | null
+          slug?: string
+          sort_order?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      hub_faqs: {
+        Row: {
+          answer: string
+          category_id: string
+          created_at: string
+          id: string
+          question: string
+          sort_order: number
+          status: Database["public"]["Enums"]["course_status"]
+          updated_at: string
+        }
+        Insert: {
+          answer: string
+          category_id: string
+          created_at?: string
+          id?: string
+          question: string
+          sort_order?: number
+          status?: Database["public"]["Enums"]["course_status"]
+          updated_at?: string
+        }
+        Update: {
+          answer?: string
+          category_id?: string
+          created_at?: string
+          id?: string
+          question?: string
+          sort_order?: number
+          status?: Database["public"]["Enums"]["course_status"]
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hub_faqs_category_id_fkey"
+            columns: ["category_id"]
+            isOneToOne: false
+            referencedRelation: "hub_faq_categories"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       hub_fam_trip_groups: {
         Row: {
           fam_trip_id: string

@@ -10,6 +10,7 @@ import {
   BookOpen,
   ChartNoAxesCombined,
   ChevronLeft,
+  CircleQuestionMark,
   FileDown,
   ImageUp,
   KeyRound,
@@ -19,11 +20,13 @@ import {
   Menu as MenuIcon,
   PlaneTakeoff,
   ShieldCheck,
+  ShoppingBag,
   Tags,
   UserRound,
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { RoleLine, ViewSwitch } from "@/components/shell/view-switch";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 import { allows, type ModuleKey, type Permissions } from "@/lib/permissions";
@@ -72,6 +75,8 @@ const groups: Group[] = [
       { href: "/admin/offers", label: "Offers", area: "offers", icon: BadgePercent },
       { href: "/admin/books", label: "Books", area: "books", icon: BookMarked },
       { href: "/admin/links", label: "Links", area: "links", icon: Link2 },
+      { href: "/admin/travel-essentials", label: "Travel Essentials", area: "travel_essentials", icon: ShoppingBag },
+      { href: "/admin/faqs", label: "FAQs", area: "faqs", icon: CircleQuestionMark },
     ],
   },
   {
@@ -96,7 +101,7 @@ function Links({ isAdmin, permissions, onNavigate }: Access & { onNavigate?: () 
         const id = `${uid}-group-${index}`;
         return (
           <div key={group.label} role="group" aria-labelledby={id}>
-            <p id={id} className="mb-1 px-3 font-ui text-[13px] font-semibold text-muted">
+            <p id={id} data-nav-label className="mb-1 truncate px-3 font-ui text-[13px] font-semibold text-muted">
               {group.label}
             </p>
             <ul className="flex flex-col gap-0.5">
@@ -110,12 +115,12 @@ function Links({ isAdmin, permissions, onNavigate }: Access & { onNavigate?: () 
                       onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cn(
-                        "group flex h-11 items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold transition-colors duration-120 ease-standard",
+                        "group flex h-11 items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold whitespace-nowrap transition-colors duration-120 ease-standard",
                         active ? "bg-card text-ink shadow-card" : "text-body hover:bg-sunken hover:text-ink",
                       )}
                     >
-                      <Icon aria-hidden className={cn("size-5 stroke-[1.75]", active ? "text-primary" : "text-muted group-hover:text-ink")} />
-                      {item.label}
+                      <Icon aria-hidden className={cn("size-5 shrink-0 stroke-[1.75] transition-colors duration-120", active ? "text-primary" : "text-muted group-hover:text-ink")} />
+                      <span data-nav-label className="min-w-0 truncate">{item.label}</span>
                     </Link>
                   </li>
                 );
@@ -128,10 +133,10 @@ function Links({ isAdmin, permissions, onNavigate }: Access & { onNavigate?: () 
         <Link
           href="/dashboard"
           onClick={onNavigate}
-          className="flex h-11 items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold text-body transition-colors duration-120 hover:bg-sunken hover:text-ink"
+          className="flex h-11 items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold whitespace-nowrap text-body transition-colors duration-120 ease-standard hover:bg-sunken hover:text-ink"
         >
-          <ChevronLeft aria-hidden className="size-5 stroke-[1.75] text-muted" />
-          Back to the Hub
+          <ChevronLeft aria-hidden className="size-5 shrink-0 stroke-[1.75] text-muted" />
+          <span data-nav-label className="min-w-0 truncate">Back to the Hub</span>
         </Link>
       </div>
     </nav>
@@ -142,13 +147,15 @@ export function AdminSidebarNav(access: Access) {
   return <Links {...access} />;
 }
 
-export function AdminMobileNav(access: Access) {
+export function AdminMobileNav({ roleName, ...access }: Access & { roleName: string }) {
   return (
     <Dialog>
       <DialogTrigger aria-label="Open admin menu" className="grid size-10 place-items-center rounded-md text-ink hover:bg-sunken">
         <MenuIcon aria-hidden className="size-5 stroke-[1.75]" />
       </DialogTrigger>
       <DialogContent title="Admin portal" side="sheet">
+        <ViewSwitch current="admin" />
+        <RoleLine roleName={roleName} className="mt-2 mb-5" />
         <Links {...access} />
       </DialogContent>
     </Dialog>

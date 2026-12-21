@@ -32,20 +32,29 @@ export function AdminHeader({
 /** Dense data tables use Be Vietnam Pro (branding: alternate body face for dense UI). */
 export function Table({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("overflow-x-auto rounded-lg bg-card shadow-card", className)}>
+    <div className={cn("relative overflow-x-auto rounded-lg bg-card shadow-card", className)}>
       <table className="w-full min-w-[640px] border-collapse font-alt text-[14px] text-body">{children}</table>
     </div>
   );
 }
 export function Th({ children, className }: { children?: React.ReactNode; className?: string }) {
   return (
-    <th scope="col" className={cn("border-b border-line px-4 py-3 text-left font-ui text-[14px] font-semibold whitespace-nowrap text-muted", className)}>
+    <th scope="col" className={cn("border-b border-line px-3 py-3 text-left font-ui text-[14px] font-semibold whitespace-nowrap text-muted first:pl-4 last:pr-4", className)}>
       {children}
     </th>
   );
 }
 export function Td({ children, className }: { children?: React.ReactNode; className?: string }) {
-  return <td className={cn("border-b border-line px-4 py-3 align-middle", className)}>{children}</td>;
+  return <td className={cn("border-b border-line px-3 py-3 align-middle first:pl-4 last:pr-4", className)}>{children}</td>;
+}
+
+/**
+ * The column that names the row. It takes the width the other columns leave and cuts long text
+ * with "…", so the last column is never pushed out of the card on a laptop. Give the text inside
+ * `truncate` and a `title`.
+ */
+export function TdMain({ children, className }: { children?: React.ReactNode; className?: string }) {
+  return <Td className={cn("w-full max-w-0 min-w-[200px]", className)}>{children}</Td>;
 }
 
 export function Panel({ title, description, actions, children, className }: { title?: string; description?: string; actions?: React.ReactNode; children: React.ReactNode; className?: string }) {

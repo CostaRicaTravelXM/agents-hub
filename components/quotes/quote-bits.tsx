@@ -7,10 +7,15 @@ import { cn, formatDate } from "@/lib/utils";
 const money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
 export const formatUsd = (n: number | null | undefined) => (n === null || n === undefined ? "" : money.format(n));
 
-export function StageBadge({ status, className }: { status: string; className?: string }) {
+/**
+ * The stage as a pill. Always one line, centred, and never squeezed by its
+ * neighbours: the longest label ("Changes requested") fits a phone as it is.
+ * `onSunken` is for grey panels, where the grey pill of a neutral stage would vanish.
+ */
+export function StageBadge({ status, className, onSunken }: { status: string; className?: string; onSunken?: boolean }) {
   const stage = QUOTE_STAGES[(isQuoteStatus(status) ? status : "request") as QuoteStatus];
   return (
-    <Badge tone={stage.tone} className={className}>
+    <Badge tone={stage.tone} className={cn("shrink-0 justify-center text-center leading-none whitespace-nowrap", onSunken && stage.tone === "neutral" && "bg-card", className)}>
       {stage.label}
     </Badge>
   );
@@ -32,21 +37,22 @@ type Row = {
 /** One request in a list: name, trip in one line, stage, and a dot when something new is waiting. */
 export function QuoteRow({ quote, href, unread, who }: { quote: Row; href: string; unread: boolean; who?: string | null }) {
   return (
-    <Link href={href} className="group flex min-h-[88px] items-center gap-4 py-4">
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-2">
-          {unread ? <span className="size-2.5 shrink-0 rounded-pill bg-primary" aria-hidden /> : null}
-          <span className={cn("line-clamp-1 font-ui text-[17px] leading-snug text-ink", unread ? "font-bold" : "font-semibold")}>{quote.title}</span>
+    // On a phone the stage sits under the trip, so the name keeps the full width; from 640px it sits on the right.
+    <Link href={href} className="group flex min-h-[88px] flex-col items-start gap-3 py-4 sm:flex-row sm:items-center sm:gap-4">
+      <span className="w-full min-w-0 sm:w-auto sm:flex-1">
+        <span className="flex items-baseline gap-2">
+          {unread ? <span className="size-2.5 shrink-0 -translate-y-px rounded-pill bg-primary" aria-hidden /> : null}
+          <span className={cn("line-clamp-2 font-ui text-[17px] leading-snug break-words text-ink sm:line-clamp-1", unread ? "font-bold" : "font-semibold")}>{quote.title}</span>
           {unread ? <span className="sr-only">(new activity)</span> : null}
         </span>
         <span className="mt-1 block text-[15px] text-muted">
           {[who, tripDates(quote.start_date, quote.end_date, quote.flexible_dates), travelersLabel(quote.adults, quote.children)].filter(Boolean).join(" · ")}
         </span>
-        <span className="mt-1 block text-[14px] text-muted">
+        <span className="mt-1 block text-[15px] text-muted tabular-nums">
           {quote.zoho_deal_number ?? `Request #${quote.id}`} · Updated {formatDate(quote.last_activity_at, { month: "short", day: "numeric" })}
         </span>
       </span>
-      <StageBadge status={quote.status} className="shrink-0" />
+      <StageBadge status={quote.status} />
       <ChevronRight aria-hidden className="hidden size-5 shrink-0 stroke-[2] text-muted transition-[translate] duration-200 ease-standard group-hover:translate-x-0.5 sm:block" />
     </Link>
   );
@@ -78,13 +84,14 @@ export function QuoteDetails({ quote }: { quote: Details }) {
   ];
   return (
     <>
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-[160px_minmax(0,1fr)]">
+      {/* On a phone each answer sits right under its question; from 640px they are two columns on one baseline. */}
+      <dl className="grid gap-x-4 gap-y-4 sm:grid-cols-[140px_minmax(0,1fr)] sm:items-baseline sm:gap-y-3">
         {rows
           .filter(([, v]) => v)
           .map(([label, value]) => (
-            <div key={label} className="contents">
+            <div key={label} className="min-w-0 sm:contents">
               <dt className="text-[15px] text-muted">{label}</dt>
-              <dd className="text-[16px] break-words whitespace-pre-line text-ink">{value}</dd>
+              <dd className="mt-0.5 text-[16px] break-words whitespace-pre-line text-ink sm:mt-0">{value}</dd>
             </div>
           ))}
       </dl>
@@ -100,14 +107,17 @@ export function proposalHref(p: Pick<Proposal, "id" | "url" | "file_path">): str
   return p.file_path ? `/api/hub/quotes/proposals/${p.id}/file` : p.url;
 }
 
-/** The quote TravelXM sent: the newest version in full, earlier ones as links. */
-export function ProposalCard({ proposals, footer }: { proposals: Proposal[]; footer?: React.ReactNode }) {
+/**
+ * The quote TravelXM sent: the newest version in full, earlier ones as links.
+ * `voice` is who reads it: the advisor ("Your quote") or the team in Admin.
+ */
+export function ProposalCard({ proposals, footer, voice = "advisor" }: { proposals: Proposal[]; footer?: React.ReactNode; voice?: "advisor" | "staff" }) {
   const [latest, ...older] = proposals;
   if (!latest) return null;
   return (
     <div className="rounded-lg bg-card p-5 shadow-card md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h2 className="font-ui text-[20px] font-semibold text-ink">Your quote{latest.version > 1 ? `, version ${latest.version}` : ""}</h2>
+        <h2 className="font-ui text-[20px] font-semibold text-ink">{voice === "staff" ? "Quote sent to the advisor" : "Your quote"}{latest.version > 1 ? `, version ${latest.version}` : ""}</h2>
         <p className="text-[15px] text-muted">Sent {formatDate(latest.created_at)}</p>
       </div>
       {latest.total_price !== null || latest.valid_until ? (

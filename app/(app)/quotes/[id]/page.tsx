@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { after } from "next/server";
-import { ChevronLeft, CircleCheck, Hourglass, PartyPopper, Pointer } from "lucide-react";
+import { Ban, ChevronLeft, CircleCheck, Hourglass, PartyPopper, Pointer } from "lucide-react";
 import { requireCompletedProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { getQuoteThread, quoteRef } from "@/lib/hub/quotes";
@@ -31,7 +31,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
   const can = advisorActions(status);
   const hasActions = can.accept || can.requestChanges || can.cancel;
   const actions = hasActions ? <AdvisorActions quoteId={id} status={status} /> : null;
-  const TurnIcon = turn === "you" ? Pointer : turn === "done" ? PartyPopper : Hourglass;
+  const TurnIcon = turn === "you" ? Pointer : status === "lost" || status === "cancelled" ? Ban : turn === "done" ? PartyPopper : Hourglass;
 
   if (quote.agent_unread) {
     const supabase = await createClient();
@@ -69,7 +69,8 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
           <div className="min-w-0">
             <p className="flex flex-wrap items-center gap-x-3 gap-y-1 font-ui text-[18px] font-semibold">
               {turn === "you" ? "Your turn" : turn === "done" ? QUOTE_STAGES[status].label : "With our team"}
-              {turn === "you" ? null : <StageBadge status={status} />}
+              {/* When the heading is already the stage's name, a pill would say it twice. */}
+              {turn === "travelxm" ? <StageBadge status={status} onSunken /> : null}
             </p>
             <p className={`mt-1 text-[16px] ${turn === "you" ? "text-white/85" : "text-body"}`}>{QUOTE_STAGES[status].next}</p>
           </div>
@@ -80,7 +81,7 @@ export default async function QuotePage({ params, searchParams }: PageProps<"/qu
             {proposals.length ? (
               <ProposalCard proposals={proposals} footer={actions} />
             ) : (
-              <QuoteSection id="your-quote" title="Your quote" description="Our team is preparing it. You get an email, and a notification here, as soon as it is ready.">
+              <QuoteSection id="your-quote" title="Your quote" description={isOpen(status) ? "Our team is preparing it. You get an email, and a notification here, as soon as it is ready." : undefined}>
                 {actions ?? <p className="text-[16px] text-muted">No quote was sent for this request.</p>}
               </QuoteSection>
             )}

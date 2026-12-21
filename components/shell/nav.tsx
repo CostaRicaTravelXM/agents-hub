@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ExternalLink, LayoutGrid, Settings2, UserRound } from "lucide-react";
+import { ExternalLink, LayoutGrid, UserRound } from "lucide-react";
 import { HUB_NAV, isMoreActive, isNavActive, type HubNavItem } from "@/components/shell/nav-config";
 import { MoreSheet } from "@/components/shell/more-sheet";
 import { Avatar } from "@/components/shell/user-menu";
@@ -12,7 +12,7 @@ import { cn } from "@/lib/utils";
 function SidebarLink({ item, active }: { item: HubNavItem; active: boolean }) {
   const Icon = item.icon;
   const className = cn(
-    "group flex h-12 items-center gap-3 rounded-pill px-4 font-ui text-[16px] font-semibold transition-colors duration-120 ease-standard",
+    "group flex h-12 items-center gap-3 rounded-pill px-4 font-ui text-[16px] font-semibold whitespace-nowrap transition-[background-color,color,scale] duration-120 ease-standard active:scale-[.98]",
     active ? "bg-ink text-white" : "text-body hover:bg-sunken hover:text-ink",
   );
   const icon = <Icon aria-hidden className={cn("size-5 shrink-0 stroke-[1.75] transition-colors duration-120", active ? "text-white" : "text-muted group-hover:text-ink")} />;
@@ -20,7 +20,7 @@ function SidebarLink({ item, active }: { item: HubNavItem; active: boolean }) {
     return (
       <a href={item.href} target="_blank" rel="noopener noreferrer" className={className}>
         {icon}
-        <span className="flex-1">{item.label}</span>
+        <span data-nav-label className="min-w-0 flex-1 truncate">{item.label}</span>
         <ExternalLink aria-hidden className="size-4 shrink-0 stroke-[2] text-muted" />
         <span className="sr-only">(opens in a new tab)</span>
       </a>
@@ -29,30 +29,26 @@ function SidebarLink({ item, active }: { item: HubNavItem; active: boolean }) {
   return (
     <Link href={item.href} aria-current={active ? "page" : undefined} className={className}>
       {icon}
-      {item.label}
+      {item.badge ? (
+        <>
+          <span data-nav-label className="min-w-0 flex-1 truncate">{item.label}</span>
+          <span data-nav-label className={cn("-ml-1 inline-flex h-6 shrink-0 items-center rounded-pill px-2 text-[15px] leading-none font-semibold", active ? "bg-white text-ink" : "bg-primary text-white")}>{item.badge}</span>
+        </>
+      ) : (
+        <span data-nav-label className="min-w-0 truncate">{item.label}</span>
+      )}
     </Link>
   );
 }
 
-export function SidebarNav({ showAdmin }: { showAdmin: boolean }) {
+/** The Hub's modules. The team reaches Admin from the "Agents view | Admin" switch above this list. */
+export function SidebarNav() {
   const pathname = usePathname();
   return (
     <nav aria-label="Main" className="flex flex-col gap-1">
       {HUB_NAV.map((item) => (
         <SidebarLink key={item.id} item={item} active={isNavActive(pathname, item)} />
       ))}
-      {showAdmin ? (
-        <>
-          <div className="mx-3 my-3 h-px bg-line" />
-          <Link
-            href="/admin"
-            className="group flex h-12 items-center gap-3 rounded-pill px-4 font-ui text-[16px] font-semibold text-body transition-colors duration-120 ease-standard hover:bg-sunken hover:text-ink"
-          >
-            <Settings2 aria-hidden className="size-5 stroke-[1.75] text-muted group-hover:text-ink" />
-            Admin portal
-          </Link>
-        </>
-      ) : null}
     </nav>
   );
 }
@@ -157,7 +153,7 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
             <li key={item.id} className={tabItem}>
               <Link href={item.href} onClick={tap(i)} aria-current={routeIndex === i ? "page" : undefined} className={cn(tabClass, tabState(shown === i))}>
                 <Icon aria-hidden className="size-[22px] shrink-0 stroke-[1.75]" />
-                <span className={tabLabel}>{item.tabLabel ?? item.label}</span>
+                <span data-nav-label className={tabLabel}>{item.tabLabel ?? item.label}</span>
               </Link>
             </li>
           );
@@ -166,7 +162,7 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
           <MoreSheet showAdmin={showAdmin}>
             <button type="button" aria-haspopup="dialog" className={cn(tabClass, tabState(shown === moreIndex))}>
               <LayoutGrid aria-hidden className="size-[22px] shrink-0 stroke-[1.75]" />
-              <span className={tabLabel}>More</span>
+              <span data-nav-label className={tabLabel}>More</span>
             </button>
           </MoreSheet>
         </li>
@@ -178,7 +174,7 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
             className={cn(tabClass, tabState(shown === profileIndex))}
           >
             {avatarUrl ? <Avatar name={name} url={avatarUrl} size={22} /> : <UserRound aria-hidden className="size-[22px] shrink-0 stroke-[1.75]" />}
-            <span className={tabLabel}>{profile.label}</span>
+            <span data-nav-label className={tabLabel}>{profile.label}</span>
           </Link>
         </li>
       </ul>

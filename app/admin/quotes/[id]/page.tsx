@@ -46,9 +46,12 @@ export default async function AdminQuotePage({ params }: PageProps<"/admin/quote
             <>
               {quote.zoho_deal_number ?? `Request #${quote.id}`} · from {advisorName}
               {quote.advisor?.company ? `, ${quote.advisor.company}` : ""} · sent {formatDate(quote.created_at)}
+              {/* Under the title on every width, so it reads with the request and not as a button. */}
+              <span className="mt-3 block">
+                <StageBadge status={status} />
+              </span>
             </>
           }
-          actions={<StageBadge status={status} />}
         />
       </div>
 
@@ -80,7 +83,7 @@ export default async function AdminQuotePage({ params }: PageProps<"/admin/quote
               <ProposalForm quoteId={id} hasProposal={proposals.length > 0} />
             </Panel>
 
-            {proposals.length ? <ProposalCard proposals={proposals} /> : null}
+            {proposals.length ? <ProposalCard proposals={proposals} voice="staff" /> : null}
 
             <Panel title="Zoho CRM">
               {!zoho ? (

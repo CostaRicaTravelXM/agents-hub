@@ -6,12 +6,13 @@ import { BellSlot } from "@/components/shell/bell-slot";
 import { BottomTabs, SidebarNav } from "@/components/shell/nav";
 import { ProfileBanner } from "@/components/shell/profile-banner";
 import { UserMenu } from "@/components/shell/user-menu";
+import { ViewSwitch } from "@/components/shell/view-switch";
 import { cn } from "@/lib/utils";
 
 export function AppShell({ viewer, children }: { viewer: Viewer; children: React.ReactNode }) {
   const staff = isStaff(viewer.profile);
   return (
-    <div className="min-h-dvh lg:grid lg:grid-cols-[264px_1fr]">
+    <div className="min-h-dvh lg:grid lg:grid-cols-[296px_minmax(0,1fr)]">
       <a
         href="#main"
         className="sr-only z-50 rounded-md bg-card px-4 py-2 font-ui font-semibold focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
@@ -19,19 +20,22 @@ export function AppShell({ viewer, children }: { viewer: Viewer; children: React
         Skip to content
       </a>
 
-      {/* Desktop sidebar */}
-      <aside className="sticky top-0 hidden h-dvh flex-col overflow-y-auto border-r border-line bg-page px-3 pt-6 pb-3 lg:flex">
-        <Link href="/dashboard" className="mb-8 flex items-center gap-3 px-2" aria-label="TravelXM Agents Hub home">
+      {/* Desktop sidebar: 296px, so the longest label and its badge share one line even beside a scrollbar. */}
+      <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-page px-3 pt-6 pb-3 lg:flex">
+        <Link href="/dashboard" className={cn("flex shrink-0 items-center gap-3 px-2 whitespace-nowrap", staff ? "mb-4" : "mb-8")} aria-label="TravelXM Agents Hub home">
           <LogoBadge size={56} priority />
           <Wordmark />
         </Link>
-        <SidebarNav showAdmin={staff} />
-        <div className="mt-auto border-t border-line pt-4">
+        {staff ? <ViewSwitch current="hub" className="mb-4 shrink-0" /> : null}
+        {/* Only the links scroll on a short screen; the account menu stays in view. */}
+        <div className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3 pb-3 [scrollbar-width:thin]">
+          <SidebarNav />
+        </div>
+        <div className="shrink-0 border-t border-line pt-4">
           <UserMenu
             name={viewer.profile.full_name}
             email={viewer.email}
             avatarUrl={viewer.profile.avatar_url}
-            showAdmin={staff}
           />
         </div>
       </aside>

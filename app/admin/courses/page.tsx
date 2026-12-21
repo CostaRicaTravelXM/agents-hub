@@ -7,7 +7,7 @@ import { Can } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { mediaUrl } from "@/lib/media";
 import { LEVEL_LABEL } from "@/lib/course";
-import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
+import { AdminHeader, Table, Td, TdMain, Th } from "@/components/admin/ui";
 import { Button } from "@/components/ui/button";
 import { Badge, EmptyState, StatusDot } from "@/components/ui/surface";
 import { formatDate } from "@/lib/utils";
@@ -57,8 +57,8 @@ export default async function AdminCourses() {
               const cover = mediaUrl(c.cover_key);
               return (
                 <tr key={c.id} className="transition-colors duration-120 hover:bg-page">
-                  <Td>
-                    <Link href={`/admin/courses/${c.id}`} className="group flex items-center gap-3">
+                  <TdMain>
+                    <Link href={`/admin/courses/${c.id}`} title={c.title} className="group flex items-center gap-3">
                       <span className="relative block h-11 w-16 shrink-0 overflow-hidden rounded-md bg-sunken">
                         {cover ? <Image src={cover} alt="" fill sizes="64px" className="object-cover" /> : null}
                       </span>
@@ -69,9 +69,9 @@ export default async function AdminCourses() {
                         </span>
                       </span>
                     </Link>
-                  </Td>
+                  </TdMain>
                   <Td>
-                    <span className="inline-flex items-center gap-2 capitalize">
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap capitalize">
                       <StatusDot tone={statusTone[c.status]} /> {c.status}
                     </span>
                   </Td>

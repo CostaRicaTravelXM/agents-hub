@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Award, LogOut, Settings2, UserRound } from "lucide-react";
+import { Award, LogOut, UserRound } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/overlay";
 import { cn, initials } from "@/lib/utils";
@@ -22,12 +22,10 @@ export function UserMenu({
   name,
   email,
   avatarUrl,
-  showAdmin,
 }: {
   name: string | null;
   email: string;
   avatarUrl?: string | null;
-  showAdmin: boolean;
 }) {
   // Non-modal: a modal menu locks page scroll and sets pointer-events: none on
   // <body>. If a menu item navigates while that lock is held, the next page can
@@ -40,8 +38,12 @@ export function UserMenu({
       >
         <Avatar name={name} url={avatarUrl} size={40} />
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-ui text-[15px] font-semibold text-ink">{name ?? email}</span>
-          <span className="block truncate text-[15px] text-muted">{email}</span>
+          <span data-nav-label="user" className="block truncate font-ui text-[15px] font-semibold text-ink" title={name ?? email}>
+            {name ?? email}
+          </span>
+          <span data-nav-label="user" className="block truncate text-[15px] text-muted" title={email}>
+            {email}
+          </span>
         </span>
       </MenuTrigger>
       <MenuContent align="start" side="top">
@@ -55,13 +57,6 @@ export function UserMenu({
             <Award aria-hidden /> Certificates
           </Link>
         </MenuItem>
-        {showAdmin ? (
-          <MenuItem asChild>
-            <Link href="/admin">
-              <Settings2 aria-hidden /> Admin portal
-            </Link>
-          </MenuItem>
-        ) : null}
         <MenuSeparator />
         <MenuItem onSelect={() => void signOut()}>
           <LogOut aria-hidden /> Sign out

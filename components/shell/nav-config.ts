@@ -1,12 +1,14 @@
 import {
   BadgePercent,
   BookOpen,
+  CircleQuestionMark,
   FileDown,
   FolderOpen,
   GraduationCap,
   House,
   MessagesSquare,
   PlaneTakeoff,
+  ShoppingBag,
   UserRound,
   Wrench,
   type LucideIcon,
@@ -18,7 +20,7 @@ import {
  * here and it appears everywhere.
  */
 export type HubNavItem = {
-  id: "home" | "learning" | "fam" | "offers" | "quotes" | "books" | "marketing" | "tools" | "profile";
+  id: "home" | "learning" | "fam" | "offers" | "quotes" | "books" | "marketing" | "tools" | "essentials" | "faqs" | "profile";
   href: string;
   label: string;
   /** One plain sentence under the label on Home and in the More sheet. */
@@ -32,6 +34,8 @@ export type HubNavItem = {
   countNoun?: [string, string];
   /** Shorter name for the bottom bar, where five tabs share the width. */
   tabLabel?: string;
+  /** A short word beside the label, such as "New". */
+  badge?: string;
   /** The bottom bar shows these as tabs; everything else lives in the More sheet. */
   mobile: "tab" | "more";
 };
@@ -55,7 +59,9 @@ const ITEMS: HubNavItem[] = [
   { id: "quotes", href: "/quotes", label: "Quotes", description: "Ask for a quote and follow it with our team.", icon: MessagesSquare, mobile: "more" },
   { id: "books", href: "/books", label: "Books", description: "Guides to read page by page.", icon: BookOpen, match: ["/books", "/read"], countNoun: ["book", "books"], mobile: "more" },
   { id: "marketing", href: "/marketing", label: "Marketing Assets", description: "Photos, videos and materials for your clients.", icon: FolderOpen, mobile: "more" },
+  { id: "essentials", href: "/travel-essentials", label: "Travel Essentials", description: "Packing lists to shop from or share with clients.", icon: ShoppingBag, badge: "New", mobile: "more" },
   { id: "tools", href: "/tools", label: "Tools", description: "Small helpers for your work with clients.", icon: Wrench, countNoun: ["tool", "tools"], mobile: "more" },
+  { id: "faqs", href: "/faqs", label: "FAQs", description: "Short answers to common questions.", icon: CircleQuestionMark, mobile: "more" },
   { id: "profile", href: "/profile", label: "Profile", description: "Your name, agency and sign-in details.", icon: UserRound, mobile: "tab" },
 ];
 
@@ -91,5 +97,7 @@ export const MODULE_TINT: Record<HubNavItem["id"], string> = {
   books: "bg-toucan/30",
   marketing: "bg-rose/15",
   tools: "bg-lime/20",
+  essentials: "bg-sunset/20",
+  faqs: "bg-olive/15",
   profile: "bg-sunken",
 };

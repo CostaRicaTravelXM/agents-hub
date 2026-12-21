@@ -23,7 +23,7 @@ const choice = "flex min-h-[64px] cursor-pointer items-start gap-3 rounded-md bo
 function Choice({ name, value, checked, onChange, title, hint }: { name: string; value: string; checked: boolean; onChange: () => void; title: string; hint: string }) {
   return (
     <label className={cn(choice, checked ? "border-ink bg-card" : "border-line bg-card hover:border-ink")}>
-      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} className="mt-1 size-5 accent-(--xm-primary)" />
+      <input type="radio" name={name} value={value} checked={checked} onChange={onChange} className="mt-0.5 size-5 shrink-0 accent-(--xm-primary)" />
       <span>
         <span className="block font-ui text-[16px] font-semibold text-ink">{title}</span>
         <span className="mt-0.5 block text-[15px] text-muted">{hint}</span>
@@ -113,6 +113,8 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
             id="b-place"
             value={place}
             onValueChange={setPlace}
+            // The longest choice stays on one line on a phone, cut with an ellipsis; the open list shows it whole.
+            className="[&>span:first-child]:min-w-0 [&>span:first-child]:truncate"
             options={[{ value: NONE, label: "Nowhere, it is only a message" }, ...destinations.map((d) => ({ value: d.href, label: d.label })), { value: OTHER, label: "Another link…" }]}
           />
         </Field>

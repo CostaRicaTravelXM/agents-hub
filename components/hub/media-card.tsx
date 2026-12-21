@@ -62,9 +62,9 @@ export function MediaCard({
   const ratioClass = ratio === "16/9" ? "aspect-video" : ratio === "3/4" ? "aspect-[3/4]" : "aspect-[16/10]";
   const cover = <Cover imageKey={imageKey} alt={imageAlt} label={imageLabel} zoomOnHover priority={priority} sizes={sizes} />;
   return (
-    <Link href={href} className="group flex h-full flex-col rounded-lg">
+    <Link href={href} className="group flex h-full flex-col rounded-lg transition-[scale] duration-120 ease-standard active:scale-[.98]">
       <div className={cn("relative w-full overflow-hidden rounded-lg bg-sunken", ratioClass)}>
-        {viewTransitionName ? <ViewTransition name={viewTransitionName}>{cover}</ViewTransition> : cover}
+        {viewTransitionName ? <ViewTransition name={viewTransitionName} share="xm-cover">{cover}</ViewTransition> : cover}
         {badges ? <div className="absolute top-3 left-3 flex flex-wrap gap-2">{badges}</div> : null}
         {play ? (
           <span
