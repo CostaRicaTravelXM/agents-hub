@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
 import { listCurrentOffers } from "@/lib/hub/queries";
 import { Page, PageHeader } from "@/components/shell/app-shell";
+import { Tour } from "@/components/shell/tour";
 import { MediaCard } from "@/components/hub/media-card";
 import { Badge, EmptyState } from "@/components/ui/surface";
-import { formatDate } from "@/lib/utils";
+import { formatShortDate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Current Offers" };
 
@@ -20,7 +21,7 @@ export default async function OffersPage() {
         actions={
           <Button asChild size="lg" variant="secondary" className="w-full md:w-auto">
             <Link href="/quotes/new">
-              <MessagesSquare aria-hidden /> Quote your own trip
+              <MessagesSquare aria-hidden /> Quote a trip for a client
             </Link>
           </Button>
         }
@@ -36,7 +37,7 @@ export default async function OffersPage() {
                 imageLabel="Offer photo"
                 viewTransitionName={`offer-${o.id}`}
                 priority={i < 3}
-                badges={o.valid_until ? <Badge className="bg-white text-ink">Until {formatDate(o.valid_until, { month: "short", day: "numeric" })}</Badge> : undefined}
+                badges={o.valid_until ? <Badge className="bg-white text-ink">Until {formatShortDate(o.valid_until)}</Badge> : undefined}
                 excerpt={o.excerpt}
                 footer="View offer"
               />
@@ -46,6 +47,7 @@ export default async function OffersPage() {
       ) : (
         <EmptyState icon={<BadgePercent aria-hidden />} title="No offers right now" body="When TravelXM publishes a promotion it appears here, with its end date." />
       )}
+      <Tour name="hub.offers" />
     </Page>
   );
 }

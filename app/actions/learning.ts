@@ -30,7 +30,7 @@ export type QuizResult = {
   attempts_used: number;
   max_attempts: number | null;
   revealed: boolean;
-  results: { question_id: string; correct: boolean; given: string[]; correct_options?: string[]; explanation: string | null }[];
+  results: { question_id: string; correct: boolean; given: string[]; correct_options?: string[]; explanation?: string | null }[];
 };
 
 const answersSchema = z.record(z.string().uuid(), z.array(z.string().max(8)).max(12));

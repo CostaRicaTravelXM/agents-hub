@@ -7,15 +7,17 @@ import { toEmbedUrl } from "@/lib/hub/video-embed";
 import { adminClient, fail, nullableText, permClient, staffClient, uuid, type Result } from "@/lib/actions";
 import { can, isAdmin } from "@/lib/auth";
 import { resolveRole } from "@/lib/roles";
-import { deleteObject } from "@/lib/storage";
 import { slugify } from "@/lib/utils";
-import { allow, appOrigin } from "@/lib/campaigns/claims";
+import { allow, appOrigin } from "@/lib/hub/limits";
+import { staleSave, updateOpened, type Saved } from "@/lib/hub/stale-save";
+import { deleteUnusedFiles, deleted, type Deleted } from "@/lib/hub/unused-files";
 import { hubAccount, inviteAdvisor, inviteTeamMember, type StaffInviteResult, type TeamRole } from "@/lib/hub/invite";
 import { createServiceClient } from "@/lib/supabase/server";
 import { findAdvisor } from "@/lib/zoho/client";
 import type { Json } from "@/lib/database.types";
 
 export type { Result } from "@/lib/actions";
+
 
 /* ================================================================ courses */
 const courseSchema = z.object({
@@ -51,22 +53,20 @@ export async function createCourse(input: z.input<typeof courseSchema>): Promise
   } catch (e) {
     return fail(e);
   }
-  redirect(`/admin/courses/${id}`);
+  // The next thing a new course needs is its lessons.
+  redirect(`/admin/courses/${id}?tab=structure`);
 }
 
-export async function updateCourse(id: string, input: z.input<typeof courseSchema>): Promise<Result> {
+export async function updateCourse(id: string, input: z.input<typeof courseSchema>, openedAt: string | null): Promise<Saved> {
   try {
     const { supabase } = await permClient("courses", "update");
     const v = courseSchema.parse(input);
-    const { data: before } = await supabase.from("courses").select("cover_key").eq("id", id).single();
-    const { error } = await supabase
-      .from("courses")
-      .update({ ...v, slug: slugify(v.slug || v.title) })
-      .eq("id", uuid.parse(id));
-    if (error) throw error;
-    if (before?.cover_key && before.cover_key !== v.cover_key) await deleteObject("public", before.cover_key);
+    const { data: before } = await supabase.from("courses").select("cover_key").eq("id", uuid.parse(id)).maybeSingle();
+    const saved = await updateOpened(supabase, "courses", id, openedAt, { ...v, slug: slugify(v.slug || v.title) });
+    if (!saved.ok) return saved;
+    await deleteUnusedFiles(["public", before?.cover_key]);
     refresh();
-    return { ok: true };
+    return saved;
   } catch (e) {
     return fail(e);
   }
@@ -78,20 +78,46 @@ const accessSchema = z.object({
   groupIds: z.array(uuid),
 });
 
-export async function setCourseAccess(id: string, input: z.input<typeof accessSchema>): Promise<Result> {
+/** `openedWith`: what the form showed when it was opened. A change someone made since, which this save would undo, stops it. */
+export async function setCourseAccess(id: string, input: z.input<typeof accessSchema>, openedWith: z.input<typeof accessSchema>): Promise<Saved> {
   try {
     const { supabase } = await permClient("courses", "update");
     const v = accessSchema.parse(input);
+    const opened = accessSchema.parse(openedWith);
     if (v.visibility === "groups" && v.status === "published" && v.groupIds.length === 0) {
       return { ok: false, error: "Choose at least one group, or make the course public." };
     }
-    const { error } = await supabase.from("courses").update({ status: v.status, visibility: v.visibility }).eq("id", id);
-    if (error) throw error;
-    await supabase.from("course_groups").delete().eq("course_id", id);
-    if (v.groupIds.length) {
-      const { error: e2 } = await supabase.from("course_groups").insert(v.groupIds.map((g) => ({ course_id: id, group_id: g })));
-      if (e2) throw e2;
+    const [{ data: now, error: e0 }, { data: groups, error: e1 }] = await Promise.all([
+      supabase.from("courses").select("status, visibility").eq("id", uuid.parse(id)).maybeSingle(),
+      supabase.from("course_groups").select("group_id").eq("course_id", id),
+    ]);
+    if (e0 ?? e1) throw e0 ?? e1;
+    if (!now) return staleSave("gone");
+    const has = new Set(groups?.map((g) => g.group_id));
+    const undoes = <T,>(stored: T, before: T, next: T) => stored !== before && stored !== next;
+    if (
+      undoes(now.status, opened.status, v.status) ||
+      undoes(now.visibility, opened.visibility, v.visibility) ||
+      [...has, ...opened.groupIds].some((g) => undoes(has.has(g), opened.groupIds.includes(g), v.groupIds.includes(g)))
+    ) {
+      return staleSave("changed");
     }
+    // Only when it changes: an update of the row with the same values counts as new work for the course's other forms.
+    if (now.status !== v.status || now.visibility !== v.visibility) {
+      const { error } = await supabase.from("courses").update({ status: v.status, visibility: v.visibility }).eq("id", id);
+      if (error) throw error;
+    }
+    // The new groups first, then the ones left out: a save that fails half way never closes the course to everyone.
+    let old = supabase.from("course_groups").delete().eq("course_id", id);
+    if (v.groupIds.length) {
+      const { error: e2 } = await supabase
+        .from("course_groups")
+        .upsert(v.groupIds.map((g) => ({ course_id: id, group_id: g })), { onConflict: "course_id,group_id", ignoreDuplicates: true });
+      if (e2) throw e2;
+      old = old.not("group_id", "in", `(${v.groupIds.join(",")})`);
+    }
+    const { error: e3 } = await old;
+    if (e3) throw e3;
     refresh();
     return { ok: true };
   } catch (e) {
@@ -99,15 +125,31 @@ export async function setCourseAccess(id: string, input: z.input<typeof accessSc
   }
 }
 
-export async function deleteCourse(id: string): Promise<Result> {
+type LessonFiles = { video_key: string | null; poster_key: string | null; file_key: string | null };
+const lessonFiles = (l: LessonFiles): Parameters<typeof deleteUnusedFiles> => [["private", l.video_key], ["private", l.file_key], ["public", l.poster_key]];
+
+/** The course, and then every file only it used. */
+export async function deleteCourse(id: string): Promise<Deleted> {
   try {
     const { supabase } = await permClient("courses", "delete");
-    const { error } = await supabase.from("courses").delete().eq("id", uuid.parse(id));
+    const { data: c, error: e0 } = await supabase
+      .from("courses")
+      .select("cover_key, modules(cover_key, lessons(video_key, poster_key, file_key)), resources(file_key)")
+      .eq("id", uuid.parse(id))
+      .maybeSingle();
+    if (e0) throw e0;
+    const { data: gone, error } = await supabase.from("courses").delete().eq("id", id).select("id");
     if (error) throw error;
+    if (!c || !gone.length) return { ok: false, error: "This course no longer exists." };
+    const clean = await deleteUnusedFiles(
+      ["public", c.cover_key],
+      ...c.modules.flatMap((m) => [["public", m.cover_key] as ["public", string | null], ...m.lessons.flatMap(lessonFiles)]),
+      ...c.resources.map((r): ["private", string | null] => ["private", r.file_key]),
+    );
+    return deleted(clean);
   } catch (e) {
     return fail(e);
   }
-  redirect("/admin/courses");
 }
 
 /* ================================================================ modules */
@@ -146,13 +188,16 @@ export async function updateModule(
       .parse(input);
     const { error } = await supabase.from("modules").update({ title: v.title, description: v.description }).eq("id", id);
     if (error) throw error;
-    await supabase.from("module_requirements").delete().eq("module_id", id);
+    let old = supabase.from("module_requirements").delete().eq("module_id", id);
     if (v.requiredModuleIds.length) {
       const { error: e2 } = await supabase
         .from("module_requirements")
-        .insert(v.requiredModuleIds.map((r) => ({ module_id: id, required_module_id: r })));
+        .upsert(v.requiredModuleIds.map((r) => ({ module_id: id, required_module_id: r })), { onConflict: "module_id,required_module_id", ignoreDuplicates: true });
       if (e2) throw e2;
+      old = old.not("required_module_id", "in", `(${v.requiredModuleIds.join(",")})`);
     }
+    const { error: e3 } = await old;
+    if (e3) throw e3;
     refresh();
     return { ok: true };
   } catch (e) {
@@ -160,37 +205,38 @@ export async function updateModule(
   }
 }
 
-export async function deleteModule(id: string): Promise<Result> {
+export async function deleteModule(id: string): Promise<Deleted> {
   try {
     const { supabase } = await permClient("courses", "create", "update");
-    const { error } = await supabase.from("modules").delete().eq("id", uuid.parse(id));
+    const { data: m, error: e0 } = await supabase.from("modules").select("cover_key, lessons(video_key, poster_key, file_key)").eq("id", uuid.parse(id)).maybeSingle();
+    if (e0) throw e0;
+    const { data: gone, error } = await supabase.from("modules").delete().eq("id", id).select("id");
     if (error) throw error;
+    if (!m || !gone.length) return { ok: false, error: "This module no longer exists. Reload the page." };
+    const clean = await deleteUnusedFiles(["public", m.cover_key], ...m.lessons.flatMap(lessonFiles));
     refresh();
-    return { ok: true };
+    return deleted(clean);
   } catch (e) {
     return fail(e);
   }
 }
 
-const REORDER_AREA = {
-  modules: "courses",
-  lessons: "courses",
-  resources: "courses",
-  categories: "categories",
-  hub_fam_trips: "fam_trips",
-  hub_offers: "offers",
-  hub_books: "books",
-  hub_links: "links",
+/** The area each list belongs to. The parts of a course can be ordered by whoever may add them; the database has the same rule. */
+const REORDER = {
+  modules: ["courses", "create", "update"],
+  lessons: ["courses", "create", "update"],
+  hub_fam_trips: ["fam_trips", "update"],
+  hub_offers: ["offers", "update"],
+  hub_books: ["books", "update"],
 } as const;
 
-export async function reorder(
-  table: "modules" | "lessons" | "resources" | "categories" | "hub_fam_trips" | "hub_offers" | "hub_books" | "hub_links",
-  ids: string[],
-): Promise<Result> {
+/** Saves the whole order in one step, or none of it. */
+export async function reorder(table: keyof typeof REORDER, ids: string[]): Promise<Result> {
   try {
-    const { supabase } = await permClient(REORDER_AREA[table], "create", "update");
-    const list = z.array(uuid).max(500).parse(ids);
-    await Promise.all(list.map((id, i) => supabase.from(table).update({ sort_order: i }).eq("id", id)));
+    const [area, ...actions] = REORDER[table];
+    const { supabase } = await permClient(area, ...actions);
+    const { error } = await supabase.rpc("hub_reorder", { p_table: table, p_ids: z.array(uuid).max(500).parse(ids) });
+    if (error) throw error;
     refresh();
     return { ok: true };
   } catch (e) {
@@ -236,7 +282,7 @@ export async function createLesson(moduleId: string, type: string, title: string
 }
 
 const lessonSchema = z.object({
-  title: z.string().trim().min(2).max(160),
+  title: z.string().trim().min(2, "Give the lesson a title.").max(160),
   summary: nullableText(400),
   duration_seconds: z.coerce.number().int().min(0).max(24 * 3600).nullable().optional(),
   video_key: z.string().max(500).nullable().optional(),
@@ -258,41 +304,35 @@ const lessonSchema = z.object({
   is_required: z.boolean(),
 });
 
-export async function updateLesson(id: string, input: z.input<typeof lessonSchema>): Promise<Result> {
+export async function updateLesson(id: string, input: z.input<typeof lessonSchema>, openedAt: string | null): Promise<Saved> {
   try {
     const { supabase } = await permClient("courses", "create", "update");
     const v = lessonSchema.parse(input);
-    const { data: before } = await supabase.from("lessons").select("type, video_key, poster_key, file_key").eq("id", id).single();
+    const { data: before } = await supabase.from("lessons").select("type, video_key, poster_key, file_key").eq("id", uuid.parse(id)).maybeSingle();
     // A video lesson can point to Google Drive or Wistia: keep the address that plays inside a page.
     const external_url = before?.type === "video" ? toEmbedUrl(v.external_url) : v.external_url;
-    const { error } = await supabase
-      .from("lessons")
-      .update({ ...v, external_url, body: (v.body ?? null) as Json })
-      .eq("id", uuid.parse(id));
-    if (error) throw error;
-    if (before) {
-      if (before.video_key && before.video_key !== v.video_key) await deleteObject("private", before.video_key);
-      if (before.file_key && before.file_key !== v.file_key) await deleteObject("private", before.file_key);
-      if (before.poster_key && before.poster_key !== v.poster_key) await deleteObject("public", before.poster_key);
-    }
+    const saved = await updateOpened(supabase, "lessons", id, openedAt, { ...v, external_url, body: (v.body ?? null) as Json }, before?.type === "quiz" ? null : undefined);
+    if (!saved.ok) return saved;
+    if (before) await deleteUnusedFiles(...lessonFiles(before));
     refresh();
-    return { ok: true };
+    return saved;
   } catch (e) {
     return fail(e);
   }
 }
 
-export async function deleteLesson(id: string, courseId: string): Promise<Result> {
+export async function deleteLesson(id: string): Promise<Deleted> {
   try {
     const { supabase } = await permClient("courses", "create", "update");
-    const { data: l } = await supabase.from("lessons").select("video_key, poster_key, file_key").eq("id", id).single();
-    const { error } = await supabase.from("lessons").delete().eq("id", uuid.parse(id));
+    const { data: l, error: e0 } = await supabase.from("lessons").select("video_key, poster_key, file_key").eq("id", uuid.parse(id)).maybeSingle();
+    if (e0) throw e0;
+    const { data: gone, error } = await supabase.from("lessons").delete().eq("id", id).select("id");
     if (error) throw error;
-    await Promise.all([deleteObject("private", l?.video_key), deleteObject("private", l?.file_key), deleteObject("public", l?.poster_key)]);
+    if (!l || !gone.length) return { ok: false, error: "This lesson no longer exists." };
+    return deleted(await deleteUnusedFiles(...lessonFiles(l)));
   } catch (e) {
     return fail(e);
   }
-  redirect(`/admin/courses/${courseId}?tab=structure`);
 }
 
 /* ================================================================ quizzes */
@@ -303,11 +343,12 @@ const quizSchema = z.object({
   questions: z
     .array(
       z.object({
-        id: uuid.optional(),
-        prompt: z.string().trim().min(3, "Every question needs a prompt").max(500),
+        /** Given in the browser, also to a new question: saving twice must not add it twice. */
+        id: uuid,
+        prompt: z.string().trim().min(3, "Write the question.").max(500),
         type: z.enum(["single", "multiple", "true_false"]),
-        options: z.array(z.object({ id: z.string().min(1).max(8), text: z.string().trim().min(1, "Options cannot be empty").max(300) })).min(2).max(8),
-        correct: z.array(z.string()).min(1, "Mark at least one correct answer"),
+        options: z.array(z.object({ id: z.string().min(1).max(8), text: z.string().trim().min(1, "Options cannot be empty").max(300) })).min(2, "Write at least two answers.").max(8),
+        correct: z.array(z.string()).min(1, "Press the letter of the right answer."),
         explanation: nullableText(800),
       }),
     )
@@ -319,8 +360,8 @@ export async function saveQuiz(lessonId: string, input: z.input<typeof quizSchem
     const { supabase } = await permClient("courses", "create", "update");
     const v = quizSchema.parse(input);
     for (const [i, q] of v.questions.entries()) {
-      if (q.type !== "multiple" && q.correct.length !== 1) return { ok: false, error: `Question ${i + 1} needs exactly one correct answer.` };
-      if (!q.correct.every((c) => q.options.some((o) => o.id === c))) return { ok: false, error: `Question ${i + 1} has an invalid answer key.` };
+      if (q.type !== "multiple" && q.correct.length !== 1) return { ok: false, error: `Question ${i + 1} needs one right answer.`, field: `questions.${i}` };
+      if (!q.correct.every((c) => q.options.some((o) => o.id === c))) return { ok: false, error: `The right answer of question ${i + 1} is empty. Write it, or choose another.`, field: `questions.${i}` };
     }
     const { data: quiz, error } = await supabase
       .from("quizzes")
@@ -331,15 +372,16 @@ export async function saveQuiz(lessonId: string, input: z.input<typeof quizSchem
       .select("id")
       .single();
     if (error) throw error;
-    const keep = v.questions.map((q) => q.id).filter(Boolean) as string[];
-    let del = supabase.from("quiz_questions").delete().eq("quiz_id", quiz.id);
-    if (keep.length) del = del.not("id", "in", `(${keep.join(",")})`);
-    await del;
-    for (const [i, q] of v.questions.entries()) {
-      const row = { quiz_id: quiz.id, prompt: q.prompt, type: q.type, options: q.options, correct: q.correct, explanation: q.explanation, sort_order: i };
-      const res = q.id ? await supabase.from("quiz_questions").update(row).eq("id", q.id) : await supabase.from("quiz_questions").insert(row);
-      if (res.error) throw res.error;
+    let old = supabase.from("quiz_questions").delete().eq("quiz_id", quiz.id);
+    if (v.questions.length) {
+      const { error: e2 } = await supabase
+        .from("quiz_questions")
+        .upsert(v.questions.map((q, i) => ({ id: q.id, quiz_id: quiz.id, prompt: q.prompt, type: q.type, options: q.options, correct: q.correct, explanation: q.explanation, sort_order: i })));
+      if (e2) throw e2;
+      old = old.not("id", "in", `(${v.questions.map((q) => q.id).join(",")})`);
     }
+    const { error: e3 } = await old;
+    if (e3) throw e3;
     refresh();
     return { ok: true };
   } catch (e) {
@@ -373,15 +415,15 @@ export async function addResource(courseId: string, input: z.input<typeof resour
   }
 }
 
-export async function deleteResource(id: string): Promise<Result> {
+export async function deleteResource(id: string): Promise<Deleted> {
   try {
     const { supabase } = await permClient("courses", "create", "update");
     const { data } = await supabase.from("resources").select("file_key").eq("id", id).single();
     const { error } = await supabase.from("resources").delete().eq("id", uuid.parse(id));
     if (error) throw error;
-    await deleteObject("private", data?.file_key);
+    const clean = await deleteUnusedFiles(["private", data?.file_key]);
     refresh();
-    return { ok: true };
+    return deleted(clean);
   } catch (e) {
     return fail(e);
   }
@@ -490,26 +532,35 @@ export async function deleteGroup(id: string): Promise<Result> {
   redirect("/admin/groups");
 }
 
-export async function addGroupMembers(groupId: string, emailsRaw: string): Promise<Result<{ added: number; missing: string[] }>> {
+export async function addGroupMembers(groupId: string, emailsRaw: string): Promise<Result<{ added: number; already: number; missing: string[] }>> {
   try {
     const { supabase, viewer } = await permClient("groups", "create", "update");
     const emails = [...new Set(emailsRaw.split(/[\s,;]+/).map((e) => e.trim().toLowerCase()).filter(Boolean))];
     if (!emails.length) return { ok: false, error: "Enter at least one email address." };
     if (emails.length > 500) return { ok: false, error: "Add up to 500 people at a time." };
-    const { data: found, error } = await supabase.from("profiles").select("id, email").in("email", emails);
-    if (error) throw error;
-    const foundEmails = new Set((found ?? []).map((p) => p.email.toLowerCase()));
-    if (found?.length) {
-      const { error: e2 } = await supabase
+    const found: { id: string; email: string }[] = [];
+    // The addresses travel in the request's URL, which has a length limit.
+    for (let i = 0; i < emails.length; i += 100) {
+      const { data, error } = await supabase.from("profiles").select("id, email").in("email", emails.slice(i, i + 100));
+      if (error) throw error;
+      found.push(...data);
+    }
+    const foundEmails = new Set(found.map((p) => p.email.toLowerCase()));
+    let added = 0;
+    if (found.length) {
+      // Only the new rows come back: someone who was in the group already is not "added".
+      const { data: rows, error: e2 } = await supabase
         .from("group_members")
         .upsert(found.map((p) => ({ group_id: groupId, user_id: p.id, added_by: viewer.id, joined_via: "admin" })), {
           onConflict: "group_id,user_id",
           ignoreDuplicates: true,
-        });
+        })
+        .select("user_id");
       if (e2) throw e2;
+      added = rows.length;
     }
     refresh();
-    return { ok: true, data: { added: found?.length ?? 0, missing: emails.filter((e) => !foundEmails.has(e)) } };
+    return { ok: true, data: { added, already: found.length - added, missing: emails.filter((e) => !foundEmails.has(e)) } };
   } catch (e) {
     return fail(e);
   }
@@ -533,11 +584,16 @@ export async function setGroupCourses(groupId: string, courseIds: string[]): Pro
     const { supabase, viewer } = await staffClient();
     if (!can(viewer, "groups", "update") && !can(viewer, "courses", "update")) return { ok: false, error: "Your role does not allow this." };
     const ids = z.array(uuid).parse(courseIds);
-    await supabase.from("course_groups").delete().eq("group_id", groupId);
+    let old = supabase.from("course_groups").delete().eq("group_id", groupId);
     if (ids.length) {
-      const { error } = await supabase.from("course_groups").insert(ids.map((c) => ({ group_id: groupId, course_id: c })));
+      const { error } = await supabase
+        .from("course_groups")
+        .upsert(ids.map((c) => ({ group_id: groupId, course_id: c })), { onConflict: "course_id,group_id", ignoreDuplicates: true });
       if (error) throw error;
+      old = old.not("course_id", "in", `(${ids.join(",")})`);
     }
+    const { error: e2 } = await old;
+    if (e2) throw e2;
     refresh();
     return { ok: true };
   } catch (e) {
@@ -686,6 +742,35 @@ export async function resendAgentInvite(userId: string): Promise<Result> {
         : await inviteTeamMember(p.email, { firstName: p.first_name ?? "", lastName: p.last_name ?? "" }, p.role, viewer.profile.full_name, origin, held?.hubRoleId ? { id: held.hubRoleId, name: held.label } : null);
     if (!sent.ok) return { ok: false, error: inviteError(sent, "They have opened their account already. They can sign in with their email.") };
     refresh();
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/**
+ * Deletes a sign-up that never confirmed its email: a bot, or a mistyped address.
+ * Anything else is refused: an account someone opened, one the team invited, or a
+ * team member. Nothing of the advisor's exists yet, so only the empty account goes.
+ * Admins only: the Agents area has no delete permission to hand out.
+ */
+export async function deleteUnconfirmedSignup(userId: string): Promise<Result> {
+  try {
+    await adminClient();
+    const id = uuid.parse(userId);
+    const service = createServiceClient();
+    const [{ data: found }, { data: p }] = await Promise.all([service.auth.admin.getUserById(id), service.from("profiles").select("role").eq("id", id).maybeSingle()]);
+    const user = found.user;
+    if (!user) return { ok: false, error: "This account no longer exists." };
+    if (user.email_confirmed_at || user.last_sign_in_at) return { ok: false, error: "This person has confirmed their email, so the account cannot be deleted here." };
+    if (user.user_metadata?.staff_invite === true || user.user_metadata?.team_invite === true || (p && p.role !== "agent")) {
+      return { ok: false, error: "The team invited this account, so it cannot be deleted here." };
+    }
+    const { error } = await service.auth.admin.deleteUser(id);
+    if (error) {
+      console.error("deleteUnconfirmedSignup", error.code ?? error.message);
+      return { ok: false, error: "We could not delete the account. Try again." };
+    }
     return { ok: true };
   } catch (e) {
     return fail(e);

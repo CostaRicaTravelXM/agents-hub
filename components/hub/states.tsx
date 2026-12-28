@@ -1,6 +1,8 @@
 "use client";
 
+import { useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { CircleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/surface";
@@ -24,6 +26,23 @@ export function ModuleLoading({ cards = 3, ratio = "16/10" }: { cards?: number; 
         ))}
       </div>
     </div>
+  );
+}
+
+/** One section of a page that could not be read. The rest of the page stays as it is. */
+export function SectionError({ title }: { title: string }) {
+  const router = useRouter();
+  const [pending, start] = useTransition();
+  return (
+    <section data-section-error className="flex flex-col gap-4 rounded-lg bg-card p-5 shadow-card sm:flex-row sm:items-center md:p-6">
+      <div className="min-w-0 flex-1">
+        <h2 className="font-ui text-[18px] leading-snug font-semibold text-ink">{title}</h2>
+        <p className="mt-1 text-[16px] text-body">Something went wrong on our side. Trying again usually fixes it.</p>
+      </div>
+      <Button variant="secondary" loading={pending} onClick={() => start(() => router.refresh())} className="w-full shrink-0 sm:w-auto">
+        Try again
+      </Button>
+    </section>
   );
 }
 

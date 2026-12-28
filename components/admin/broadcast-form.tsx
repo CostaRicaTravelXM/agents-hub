@@ -8,7 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/form";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { notify } from "@/components/ui/toast";
+import { emailsInBatches } from "@/lib/hub/email-templates";
 import { cn } from "@/lib/utils";
+import { keepPage } from "@/lib/keep-page";
 
 type Group = { id: string; name: string; members: number };
 type Destination = { href: string; label: string };
@@ -19,6 +21,9 @@ const NONE = "none";
 const OTHER = "other";
 
 const choice = "flex min-h-[64px] cursor-pointer items-start gap-3 rounded-md border p-4 transition-colors duration-120 ease-standard";
+
+/** Only when they do not fit in one day. */
+const howLong = (emails: number, cap: number) => (emails > cap ? ` The last ones leave in about ${Math.ceil(emails / cap)} days.` : "");
 
 function Choice({ name, value, checked, onChange, title, hint }: { name: string; value: string; checked: boolean; onChange: () => void; title: string; hint: string }) {
   return (
@@ -33,7 +38,7 @@ function Choice({ name, value, checked, onChange, title, hint }: { name: string;
 }
 
 /** Admin → Notifications: write once, choose who and how, check, send. */
-export function BroadcastForm({ groups, destinations, emailReady, draft }: { groups: Group[]; destinations: Destination[]; emailReady: boolean; draft?: BroadcastDraft | null }) {
+export function BroadcastForm({ groups, destinations, emailReady, emailCap, draft }: { groups: Group[]; destinations: Destination[]; emailReady: boolean; /** The most emails the Hub sends in a day. */ emailCap: number; draft?: BroadcastDraft | null }) {
   const router = useRouter();
   const known = (h: string) => destinations.some((d) => d.href === h);
   const [title, setTitle] = useState(draft?.title ?? "");
@@ -62,7 +67,7 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
     setErrors(e);
     if (Object.keys(e).length) return;
     startTransition(async () => {
-      const res = await countBroadcastRecipients(audience, audience === "groups" ? groupIds : []);
+      const res = await keepPage(countBroadcastRecipients)(audience, audience === "groups" ? groupIds : []);
       if (!res.ok) {
         notify.error("Could not count the advisors", { description: res.error });
         return;
@@ -74,7 +79,7 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
 
   const send = () =>
     startTransition(async () => {
-      const res = await sendBroadcast({ title, body, href, audience, group_ids: audience === "groups" ? groupIds : [], send_email: sendEmail });
+      const res = await keepPage(sendBroadcast)({ title, body, href, audience, group_ids: audience === "groups" ? groupIds : [], send_email: sendEmail });
       if (!res.ok) {
         notify.error("The notification was not sent", { description: res.error });
         return;
@@ -86,7 +91,8 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
       setCustom("");
       const n = res.data?.recipients ?? 0;
       const mails = res.data?.emails ?? 0;
-      notify.success(`Sent to ${n} advisor${n === 1 ? "" : "s"}.`, sendEmail ? { description: `${mails} email${mails === 1 ? "" : "s"} queued. They go out over the next minutes.` } : undefined);
+      const said = emailsInBatches(mails, emailCap);
+      notify.success(`Sent to ${n.toLocaleString("en-US")} advisor${n === 1 ? "" : "s"} in the Hub.`, sendEmail ? { description: `${said.charAt(0).toUpperCase()}${said.slice(1)}.${howLong(mails, emailCap)}` } : undefined);
       // After a "Send again" the address still names the old one: go back to a clean form.
       if (draft) router.replace("/admin/notifications");
       router.refresh();
@@ -95,6 +101,7 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
   return (
     <>
       <form
+        data-tour="notification-new"
         className="grid gap-5"
         noValidate
         onSubmit={(e) => {
@@ -127,7 +134,7 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
         <fieldset>
           <legend className="mb-2 font-ui text-[15px] font-semibold text-ink">Who gets it</legend>
           <div className="grid gap-3 sm:grid-cols-2">
-            <Choice name="audience" value="all" checked={audience === "all"} onChange={() => setAudience("all")} title="All advisors" hint="Everyone with an advisor account." />
+            <Choice name="audience" value="all" checked={audience === "all"} onChange={() => setAudience("all")} title="All advisors" hint="Every advisor with a confirmed email." />
             <Choice name="audience" value="groups" checked={audience === "groups"} onChange={() => setAudience("groups")} title="Chosen groups" hint={groups.length ? "Only the advisors in the groups you tick." : "There are no groups yet."} />
           </div>
           {audience === "groups" && groups.length ? (
@@ -170,7 +177,7 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
         </fieldset>
 
         <div>
-          <Button type="submit" size="lg" loading={pending && !confirming}>
+          <Button type="submit" size="lg" loading={pending && !confirming} data-tour="notification-review">
             Review and send
           </Button>
         </div>
@@ -181,6 +188,10 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
           <p className="text-[16px] text-body">
             It goes to <strong className="font-semibold text-ink">{recipients ?? 0} advisor{recipients === 1 ? "" : "s"}</strong>, {sendEmail ? "in the Hub and by email" : "in the Hub only"}. It cannot be taken back.
           </p>
+          <p className="mt-2 text-[15px] text-muted">
+            {sendEmail ? `The Hub shows it at once. The emails go out in batches of up to ${emailCap.toLocaleString("en-US")} a day.${howLong(recipients ?? 0, emailCap)} ` : ""}
+            Sign-ups that never confirmed their email are left out.
+          </p>
           <div className="mt-5 flex items-start gap-3 rounded-md bg-sunken p-4">
             <span className="grid size-10 shrink-0 place-items-center rounded-pill bg-lime/20 text-ink">
               <Bell aria-hidden className="size-5 stroke-[1.75]" />
@@ -188,7 +199,7 @@ export function BroadcastForm({ groups, destinations, emailReady, draft }: { gro
             <div className="min-w-0">
               <p className="font-ui text-[16px] font-bold break-words text-ink">{title}</p>
               <p className="mt-0.5 text-[15px] break-words whitespace-pre-line text-body">{body}</p>
-              {href.trim() ? <p className="mt-1 text-[14px] break-all text-muted">Opens {destinations.find((d) => d.href === href)?.label ?? href.trim()}</p> : null}
+              {href.trim() ? <p className="mt-1 text-[15px] break-all text-muted">Opens {destinations.find((d) => d.href === href)?.label ?? href.trim()}</p> : null}
             </div>
           </div>
           <div className="mt-6 flex flex-wrap justify-end gap-3">

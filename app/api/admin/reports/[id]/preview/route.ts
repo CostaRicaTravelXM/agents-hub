@@ -16,12 +16,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/admin/re
   const query = request.nextUrl.searchParams;
   const period = periodFromQuery(cadenceOf(schedule), query, new Date());
   if (!period) return NextResponse.json({ error: "Choose a first and a last day, no later than today." }, { status: 400 });
-  // In the preview the Excel buttons point at the signed-in download for the same period.
-  const pick = new URLSearchParams();
-  for (const key of ["period", "from", "to"]) if (query.get(key)) pick.set(key, query.get(key)!);
-  const excel = (list: string) => `${request.nextUrl.origin}/api/admin/reports/${id}/export?${pick}${pick.size ? "&" : ""}list=${list}`;
-  const report = await composeReport(schedule, period, { downloads: { graduates: excel("graduates"), completions: excel("completions") } });
-  const download = request.nextUrl.searchParams.get("download") === "1";
+  const report = await composeReport(schedule, period);
+  const download = query.get("download") === "1";
   return new NextResponse(report.html, {
     headers: {
       "Content-Type": "text/html; charset=utf-8",

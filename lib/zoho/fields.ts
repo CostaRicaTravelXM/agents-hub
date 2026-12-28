@@ -1,30 +1,65 @@
 /**
  * Every Zoho CRM name the Hub relies on, in one place. Pure, so it can be unit tested.
  *
- * The standard Lead fields below exist in every Zoho CRM. The custom ones are
- * null until someone confirms their API name in Zoho (Setup > Developer Hub >
- * APIs > API names): a null field is simply not sent, and the same information
- * still reaches the record as a tag.
+ * The standard Lead fields below exist in every Zoho CRM.
  */
 export const ZOHO_FIELDS = {
   firstName: "First_Name",
   lastName: "Last_Name",
   email: "Email",
-  /** Mandatory on Leads. Independent advisors get INDEPENDENT_COMPANY. */
+  /** Mandatory on Leads. Independent advisors get INDEPENDENT_COMPANY, a blank agency PLACEHOLDER_COMPANY. */
   company: "Company",
   phone: "Phone",
   leadSource: "Lead_Source",
-  /** Custom, to confirm: single line or picklist holding "agency_agent" / "independent". */
-  partnerType: null as string | null,
-  /** Custom, to confirm: where the advisor came from (email, whatsapp, instagram…). */
-  channel: null as string | null,
+} as const;
+
+/**
+ * WHERE TO WIRE THE NEW ZOHO FIELDS (not wired yet).
+ *
+ * The Hub now asks three things at sign-up that Zoho has no confirmed field for.
+ * The owner approved new optional fields in principle; their API names and types
+ * are not known, so every entry is null and NOTHING here is written to Zoho.
+ * The answers are stored in the Hub (public.hub_advisor_intake) and, for the two
+ * questions, as plain lines in the "Agents Hub profile" note the Hub already adds.
+ *
+ * To wire one: put its API name here (Setup > Developer Hub > APIs > API names,
+ * for Leads and for Contacts), then send it where the Lead is built
+ * (buildZohoLead below, for sign-up) or in crmUpdateFromAnswers
+ * (lib/hub/profile-requirements.ts, for the completed profile). Values the Hub
+ * holds: books_through_host "yes" | "no" | "not_sure"; sold_costa_rica
+ * "never" | "few" | "regularly"; has_client_now true | false.
+ */
+export const ZOHO_INTAKE_FIELDS = {
+  /** "Do you book through a host agency?" Note: the profile already fills the yes/no field HOST_AFFILIATED_FIELD; "Not sure" has no value there. */
+  booksThroughHost: null as string | null,
+  /** "Have you sold Costa Rica before?" Never / A few trips / Regularly. */
+  soldCostaRica: null as string | null,
+  /** "Do you have a client interested in Costa Rica right now?" Yes / Not yet. */
+  hasClientNow: null as string | null,
 } as const;
 
 export const INDEPENDENT_COMPANY = "Independent";
+/**
+ * Written as a Lead's Company when the advisor left the agency blank and did not
+ * say they work on their own. Zoho refuses a Lead without a Company; this value
+ * marks it as still to be asked, and the real name replaces it later.
+ */
+export const PLACEHOLDER_COMPANY = "Not provided yet";
+
+/**
+ * True when a Zoho Company value is not a real answer: empty, the placeholder,
+ * or "Independent" on the record of an advisor who never said they work on
+ * their own (the Hub wrote that for every blank agency until December 2026).
+ * Pass `hubIndependent` only when the Hub profile is known.
+ */
+export function companyUnanswered(company: string | null | undefined, hubIndependent?: boolean): boolean {
+  const v = (company ?? "").trim().toLowerCase();
+  if (!v || v === PLACEHOLDER_COMPANY.toLowerCase()) return true;
+  return v === INDEPENDENT_COMPANY.toLowerCase() && hubIndependent === false;
+}
 
 export const LEAD_SOURCES = {
   agentsHub: "Agents Hub",
-  thanksgiving: "Thanksgiving 2026",
 } as const;
 
 export type ZohoModule = "Leads" | "Contacts";
@@ -40,7 +75,6 @@ export type LeadInput = {
   phone: string;
   independent: boolean;
   leadSource: string;
-  channel?: string | null;
 };
 
 /** A Zoho Lead from our values. Empty optional values are left out. */
@@ -50,13 +84,11 @@ export function buildZohoLead(input: LeadInput): ZohoRecord {
     [f.email]: input.email.trim().toLowerCase(),
     // Zoho refuses a Lead without a last name.
     [f.lastName]: input.lastName.trim() || input.firstName.trim() || "Advisor",
-    [f.company]: input.independent ? INDEPENDENT_COMPANY : input.agency.trim() || INDEPENDENT_COMPANY,
+    [f.company]: input.independent ? INDEPENDENT_COMPANY : input.agency.trim() || PLACEHOLDER_COMPANY,
     [f.leadSource]: input.leadSource,
   };
   if (input.firstName.trim()) record[f.firstName] = input.firstName.trim();
   if (input.phone.trim()) record[f.phone] = input.phone.trim();
-  if (f.partnerType) record[f.partnerType] = input.independent ? "independent" : "agency_agent";
-  if (f.channel && input.channel) record[f.channel] = input.channel;
   return record;
 }
 
@@ -127,6 +159,10 @@ export type DealInput = {
   notes: string | null;
   sourceTitle: string | null;
   hubUrl: string;
+  /** The request arrived by email and a team member entered it: their name. */
+  enteredBy?: string | null;
+  /** Answers the Booking has no field of its own for (kind of trip, nights, ages, rooming…): label and value, written into the description. */
+  details?: [string, string][];
 };
 
 /**
@@ -136,11 +172,12 @@ export type DealInput = {
 export function buildZohoDeal(q: DealInput): ZohoRecord {
   const costaRica = /^costa rica$/i.test(q.destination.trim());
   const description = [
-    "Requested in the TravelXM Agents Hub.",
+    q.enteredBy ? `Received by email. Entered in the TravelXM Agents Hub by ${q.enteredBy}.` : "Requested in the TravelXM Agents Hub.",
     q.sourceTitle ? `From the page: ${q.sourceTitle}` : null,
     q.flexibleDates ? "Dates are flexible." : null,
     !q.startDate ? "No dates chosen yet." : null,
     q.rooms && q.rooms > 5 ? `Rooms: ${q.rooms}` : null,
+    ...(q.details ?? []).map(([label, value]) => `${label}: ${value}`),
     q.notes ? `\n${q.notes}` : null,
     `\nConversation: ${q.hubUrl}`,
   ].filter(Boolean).join("\n");

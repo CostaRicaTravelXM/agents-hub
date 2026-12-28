@@ -5,6 +5,7 @@ import { Document, Font, Image, Page, StyleSheet, Text, renderToBuffer } from "@
 import { openSync } from "fontkit";
 import QRCode from "qrcode";
 import { CERT, fitSize, layoutCourse, type Measure } from "@/lib/certificate-layout";
+import { formatDate } from "@/lib/utils";
 
 const root = process.cwd();
 const fontPath = (name: string) => path.join(root, "assets/fonts", name);
@@ -80,7 +81,7 @@ export async function renderCertificate(opts: {
   registerFonts();
   const qr = await qrPng(opts.verifyUrl);
   const background = { data: readFileSync(path.join(root, "assets/certificate/background.jpg")), format: "jpg" as const };
-  const issued = new Date(opts.issuedAt).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+  const issued = formatDate(opts.issuedAt, { month: "long", day: "numeric", year: "numeric" });
 
   const nameSize = fitSize(opts.recipient, measurer(FONTS.playfair), CERT.maxTextWidth, CERT.name.size, CERT.name.minSize);
   const courseTitle = opts.course.toUpperCase();

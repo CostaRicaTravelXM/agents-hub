@@ -1,7 +1,6 @@
 import type { Enums, Tables } from "@/lib/database.types";
 
 export type LessonType = Enums<"lesson_type">;
-export type CourseLevel = Enums<"course_level">;
 export type ProgressStatus = Enums<"progress_status">;
 
 export const LESSON_TYPE_LABEL: Record<LessonType, string> = {
@@ -11,12 +10,6 @@ export const LESSON_TYPE_LABEL: Record<LessonType, string> = {
   link: "External link",
   reading: "Reading",
   quiz: "Quiz",
-};
-
-export const LEVEL_LABEL: Record<CourseLevel, string> = {
-  foundation: "Foundation",
-  advanced: "Advanced",
-  specialist: "Specialist",
 };
 
 export type OutlineLesson = Pick<
@@ -45,10 +38,25 @@ export function nextLesson(modules: OutlineModule[], lastLessonId?: string | nul
   return all[0];
 }
 
-export function courseDurationSeconds(lessons: { duration_seconds: number | null }[]) {
-  return lessons.reduce((sum, l) => sum + (l.duration_seconds ?? 0), 0);
-}
-
 export function lessonHref(courseSlug: string, lessonId: string) {
   return `/learn/${courseSlug}/${lessonId}`;
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Minutes studied in each of the last eight weeks, Monday to Sunday, oldest
+ * first. Days are plain dates (YYYY-MM-DD) and `today` is Costa Rica's, so the
+ * time zone of the server never moves a day into another week.
+ */
+export function learningWeeks(time: { day: string; seconds: number }[], today: string) {
+  const now = new Date(`${today}T00:00:00Z`);
+  const monday = now.getTime() - ((now.getUTCDay() + 6) % 7) * DAY_MS;
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return Array.from({ length: 8 }, (_, i) => {
+    const start = day(monday - (7 - i) * 7 * DAY_MS);
+    const end = day(monday - (6 - i) * 7 * DAY_MS);
+    const seconds = time.filter((t) => t.day >= start && t.day < end).reduce((s, t) => s + t.seconds, 0);
+    return { start, minutes: Math.round(seconds / 60) };
+  });
 }

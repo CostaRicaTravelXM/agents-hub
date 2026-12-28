@@ -4,6 +4,7 @@ import { requireAdmin } from "@/lib/auth";
 import { listRoles, roleLabel, roleOptions } from "@/lib/roles";
 import { createServiceClient } from "@/lib/supabase/server";
 import { AdminHeader, Table, Td, TdMain, Th } from "@/components/admin/ui";
+import { Tour } from "@/components/shell/tour";
 import { AddTeamMember } from "@/components/admin/add-team-member";
 import { ResendInvite } from "@/components/admin/invite-agent";
 import { Badge, EmptyState, StatusDot } from "@/components/ui/surface";
@@ -37,15 +38,7 @@ export default async function TeamPage() {
     <>
       <AdminHeader
         title="Team"
-        description={
-          <>
-            The TravelXM people who run the Hub. What each one can do comes from their role; see{" "}
-            <Link href="/admin/roles" className="xm-link">
-              Roles
-            </Link>
-            .
-          </>
-        }
+        description="The TravelXM people who can open Admin."
         actions={<AddTeamMember roles={roleOptions(roles, { includeAgent: false })} />}
       />
 
@@ -70,9 +63,9 @@ export default async function TeamPage() {
                     <Link href={`/admin/agents/${p.id}`} title={p.full_name ?? p.email} className="min-w-0 truncate font-semibold text-ink hover:text-link">
                       {p.full_name ?? p.email}
                     </Link>
-                    {p.id === viewer.id ? <span className="shrink-0 text-[13px] text-muted">(you)</span> : null}
+                    {p.id === viewer.id ? <span className="shrink-0 text-[15px] text-muted">(you)</span> : null}
                   </p>
-                  <p className="truncate text-[13px] text-muted" title={p.email}>
+                  <p className="truncate text-[15px] text-muted" title={p.email}>
                     {p.email}
                   </p>
                 </TdMain>
@@ -84,7 +77,7 @@ export default async function TeamPage() {
                     <StatusDot tone={p.confirmed ? "success" : "warning"} />
                     {p.confirmed ? "Active" : "Invited, not opened yet"}
                   </span>
-                  {!p.confirmed && p.invitedAt ? <p className="text-[13px] text-muted">Last email {formatDate(p.invitedAt)}</p> : null}
+                  {!p.confirmed && p.invitedAt ? <p className="text-[15px] text-muted">Last email {formatDate(p.invitedAt)}</p> : null}
                 </Td>
                 <Td className="whitespace-nowrap text-muted">{p.lastSignIn ? formatDate(p.lastSignIn) : "Never"}</Td>
                 <Td className="text-right">{p.confirmed ? null : <ResendInvite userId={p.id} invited />}</Td>
@@ -97,8 +90,13 @@ export default async function TeamPage() {
       )}
 
       <p className="mt-6 max-w-2xl text-[15px] text-muted">
-        To change someone&apos;s access, or to remove it, open their page and change their role. Setting it to Travel agent takes them off the team; their account stays.
+        To change someone&apos;s access, or to remove it, open their page and change “What they can do”. Travel agent takes them off the team; their account stays. What each role allows is in{" "}
+        <Link href="/admin/roles" className="xm-link">
+          Roles
+        </Link>
+        .
       </p>
+      <Tour name="admin.team" />
     </>
   );
 }

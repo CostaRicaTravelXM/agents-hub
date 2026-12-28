@@ -1,14 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { MapPin, Pencil, Plus, Tag, Trash2 } from "lucide-react";
+import { MapPin, Pencil, Plus, Tag } from "lucide-react";
 import { deleteCategory, saveCategory } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Switch } from "@/components/ui/form";
-import { Confirm, Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
-import { Badge } from "@/components/ui/surface";
+import { Field, Input } from "@/components/ui/form";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
+import { MoreMenu } from "@/components/admin/editor";
+import { rowButton } from "@/components/admin/faq-admin-list";
+import { SwitchLine } from "@/components/admin/hub-form-bits";
+import { Badge, EmptyState } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
 import { useCan } from "@/components/admin/permissions";
+import { keepPage } from "@/lib/keep-page";
 
 type Category = {
   id: string;
@@ -29,7 +33,7 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await saveCategory(category?.id ?? null, {
+          const r = await keepPage(saveCategory)(category?.id ?? null, {
             name,
             description,
             is_destination: isDestination,
@@ -46,13 +50,7 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
       <Field label="Description" htmlFor="c-desc" optional>
         <Input id="c-desc" value={description} onChange={(e) => setDescription(e.target.value)} />
       </Field>
-      <label className="flex items-center justify-between gap-3 rounded-md border border-line p-4">
-        <span>
-          <span className="block font-ui text-[14px] font-semibold text-ink">Destination</span>
-          <span className="block text-[13px] text-muted">Destinations are counted in the “most viewed destinations” metric.</span>
-        </span>
-        <Switch checked={isDestination} onCheckedChange={setIsDestination} aria-label="Destination" />
-      </label>
+      <SwitchLine label="Destination" hint="A place, not a topic. Overview counts the places advisors look at most." checked={isDestination} onChange={setIsDestination} />
       <Button type="submit" loading={pending} disabled={name.trim().length < 2}>
         Save category
       </Button>
@@ -65,22 +63,25 @@ export function CategoriesEditor({ categories }: { categories: Category[] }) {
   const [editing, setEditing] = useState<string | null>(null);
   const canCreate = useCan("create");
   const canEdit = useCan("update");
-  const canDelete = useCan("delete");
+  const add = canCreate ? (
+    <div data-tour="add" className="w-fit">
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogTrigger asChild>
+          <Button>
+            <Plus aria-hidden /> New category
+          </Button>
+        </DialogTrigger>
+        <DialogContent title="New category" description="A place or a topic to group courses by." side="sheet">
+          <CategoryForm onDone={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  ) : null;
+  if (!categories.length) return <EmptyState icon={<Tag aria-hidden />} title="No categories yet" body="Categories are the places and topics advisors filter the courses by." action={add} />;
   return (
-    <div>
-      <div className={canCreate ? "mb-5" : "hidden"}>
-        <Dialog open={adding} onOpenChange={setAdding}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus aria-hidden /> New category
-            </Button>
-          </DialogTrigger>
-          <DialogContent title="New category" description="Destinations and topics group courses in the catalog." side="sheet">
-            <CategoryForm onDone={() => setAdding(false)} />
-          </DialogContent>
-        </Dialog>
-      </div>
-      <ul className="grid gap-3 md:grid-cols-2">
+    <div className="space-y-5">
+      {add}
+      <ul data-tour="list" className="grid gap-3 md:grid-cols-2">
         {categories.map((c) => (
           <li key={c.id} className="flex items-start gap-4 rounded-lg bg-card p-5 shadow-card">
             <span className="grid size-10 shrink-0 place-items-center rounded-md bg-sunken text-body">
@@ -88,39 +89,35 @@ export function CategoriesEditor({ categories }: { categories: Category[] }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-ui text-[16px] font-semibold text-ink">{c.name}</p>
-              {c.description ? <p className="mt-0.5 text-[14px] text-muted">{c.description}</p> : null}
+              {c.description ? <p className="mt-0.5 text-[15px] text-muted">{c.description}</p> : null}
               <div className="mt-2 flex gap-2">
                 <Badge tone={c.is_destination ? "info" : "neutral"}>{c.is_destination ? "Destination" : "Topic"}</Badge>
-                <Badge tone="neutral">{c.courses} courses</Badge>
+                <Badge tone="neutral">
+                  {c.courses} {c.courses === 1 ? "course" : "courses"}
+                </Badge>
+              </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {canEdit ? (
+                  <Dialog open={editing === c.id} onOpenChange={(o) => setEditing(o ? c.id : null)}>
+                    <DialogTrigger aria-label={`Edit ${c.name}`} className={rowButton}>
+                      <Pencil aria-hidden /> Edit
+                    </DialogTrigger>
+                    <DialogContent title={`Edit ${c.name}`} side="sheet">
+                      <CategoryForm category={c} onDone={() => setEditing(null)} />
+                    </DialogContent>
+                  </Dialog>
+                ) : null}
+                <MoreMenu
+                  name={c.name}
+                  remove={{
+                    run: () => deleteCategory(c.id),
+                    label: "Delete this category",
+                    title: `Delete “${c.name}”?`,
+                    body: c.courses ? `${c.courses === 1 ? "1 course" : `${c.courses} courses`} will have no category.` : "No course uses it.",
+                  }}
+                />
               </div>
             </div>
-            {canEdit ? (
-              <Dialog open={editing === c.id} onOpenChange={(o) => setEditing(o ? c.id : null)}>
-                <DialogTrigger aria-label={`Edit ${c.name}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink">
-                  <Pencil aria-hidden className="size-4 stroke-[2]" />
-                </DialogTrigger>
-                <DialogContent title={`Edit ${c.name}`} side="sheet">
-                  <CategoryForm category={c} onDone={() => setEditing(null)} />
-                </DialogContent>
-              </Dialog>
-            ) : null}
-            {canDelete ? (
-              <Confirm
-                trigger={
-                  <button type="button" aria-label={`Delete ${c.name}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
-                    <Trash2 aria-hidden className="size-4 stroke-[2]" />
-                  </button>
-                }
-                title={`Delete “${c.name}”?`}
-                body={c.courses ? `${c.courses} courses will have no category.` : "No courses use it."}
-                confirmLabel="Delete"
-                destructive
-                onConfirm={async () => {
-                  const r = await deleteCategory(c.id);
-                  if (!r.ok) notify.error("Not deleted", { description: r.error });
-                }}
-              />
-            ) : null}
           </li>
         ))}
       </ul>

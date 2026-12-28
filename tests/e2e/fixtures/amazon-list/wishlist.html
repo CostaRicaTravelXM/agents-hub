@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Amazon.com: Rainforest packing list</title>
+<style>li.g-item{min-height:420px;border-bottom:1px solid #ccc;list-style:none}</style>
+</head>
+<body class="a-m-us a-aui_157141-c">
+<!-- Invented markup in the style of a wish list: li items, a picture link and a title link per product, more items loaded on scroll. -->
+<header id="navbar"><a href="/gp/css/homepage.html">Account</a> <a href="/hz/wishlist/ls">Lists</a></header>
+<div id="nav-sponsored-strip" class="sponsored-banner"><a href="/gp/product/B0SPONSOR1?pd_rd=1">Sponsored: Mega Umbrella Deluxe Edition</a></div>
+<ul id="g-items">
+  <li class="g-item" data-itemid="I1">
+    <div class="itemImage"><a href="/dp/B0WISH0001/?coliid=I1&colid=LIST1&psc=1&ref_=list_c_wl_lv_ov_lig_dp_it_im"><img alt="Frogg Toggs Ultra-Lite2 Rain Poncho" src="https://m.media-amazon.com/images/I/71poncho+A-L._SS135_.jpg" height="135" width="135"></a></div>
+    <h2><a id="itemName_I1" title="Frogg Toggs Ultra-Lite2 Waterproof Breathable Rain Poncho, Adult, One Size" href="/dp/B0WISH0001/?coliid=I1&colid=LIST1&psc=1&ref_=list_c_wl_lv_ov_lig_dp_it">Frogg Toggs Ultra-Lite2 Waterproof Breathable Rain…</a></h2>
+    <span class="byline">by FROGG TOGGS</span> <span class="price">$16.98</span>
+    <a href="/gp/item-dispatch?asin=B0WISH0001" class="add">Add to Cart</a>
+  </li>
+  <li class="g-item" data-itemid="I2">
+    <div class="itemImage"><a href="/dp/B0WISH0002/?coliid=I2&colid=LIST1"><img alt="" src="https://m.media-amazon.com/images/G/01/x-locale/common/transparent-pixel.gif" data-src="https://m.media-amazon.com/images/I/81drybag._AC_SX300_SY300_QL70_.jpg" height="135" width="135"></a></div>
+    <h2><a id="itemName_I2" title="Earth Pak Waterproof Dry Bag - Roll Top Dry Compression Sack" href="/dp/B0WISH0002/?coliid=I2&colid=LIST1">Earth Pak Waterproof Dry Bag</a></h2>
+    <span class="price">$24.99</span>
+  </li>
+  <li class="g-item" data-itemid="I3">
+    <div class="itemImage"><a href="/dp/B0WISH0003/?coliid=I3"><img alt="Sawyer Picaridin Insect Repellent" src="https://m.media-amazon.com/images/I/61repel.jpg"></a></div>
+    <h2><a id="itemName_I3" title="Sawyer Products 20% Picaridin Insect Repellent" href="/dp/B0WISH0003/?coliid=I3">Sawyer Products 20% Picaridin Insect Repellent</a></h2>
+  </li>
+</ul>
+<div id="endOfListMarker" style="height:1px"></div>
+<div id="sims-consolidated-2_feature_div" class="a-carousel-container">
+  <h2>Inspired by your list</h2>
+  <ol class="a-carousel">
+    <li><a href="/dp/B0CAROUSL1/ref=pd_sim_1"><img alt="Unrelated Camping Chair" src="https://m.media-amazon.com/images/I/51chair._AC_UL160_.jpg">Unrelated Camping Chair</a></li>
+    <li><a href="/dp/B0CAROUSL2/ref=pd_sim_2"><img alt="Unrelated Tent" src="https://m.media-amazon.com/images/I/51tent._AC_UL160_.jpg">Unrelated Tent for Four</a></li>
+    <li><a href="/dp/B0WISH0003/ref=pd_sim_3"><img alt="Sawyer repellent again" src="https://m.media-amazon.com/images/I/61repel._AC_UL160_.jpg">Sawyer repellent again</a></li>
+  </ol>
+</div>
+<div id="rhf" class="rhf-frame"><a href="/dp/B0RECENT01">Recently viewed: Garden Hose 50 ft</a></div>
+<script>
+  // More of the list arrives when the reader reaches the end, twice, like a real lazy list.
+  var batches = [
+    [["B0WISH0004", "Teva Hurricane XLT2 Sport Sandal", "71sandal"], ["B0WISH0005", "Anker Power Bank, 10,000mAh Portable Charger", "61anker"]],
+    [["B0WISH0006", "Sun Bum Original SPF 50 Reef Friendly Sunscreen Lotion", "71sunbum"]]
+  ];
+  var busy = false;
+  window.addEventListener("scroll", function () {
+    if (busy || !batches.length) return;
+    if (window.innerHeight + window.scrollY < document.documentElement.scrollHeight - 50) return;
+    busy = true;
+    setTimeout(function () {
+      batches.shift().forEach(function (p) {
+        var li = document.createElement("li");
+        li.className = "g-item";
+        li.innerHTML = '<div class="itemImage"><a href="/dp/' + p[0] + '/?coliid=L' + p[0] + '"><img alt="' + p[1] + '" src="https://m.media-amazon.com/images/I/' + p[2] + '._SS135_.jpg"></a></div><h2><a title="' + p[1] + '" href="/dp/' + p[0] + '/?coliid=L' + p[0] + '&psc=1">' + p[1] + '</a></h2><span class="price">$9.99</span>';
+        document.getElementById("g-items").appendChild(li);
+      });
+      busy = false;
+    }, 300);
+  });
+</script>
+</body>
+</html>

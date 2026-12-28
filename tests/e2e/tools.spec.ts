@@ -41,12 +41,10 @@ async function heavyPdf() {
 test.describe("admin tools", () => {
   test("an admin sees the tools and opens both", async ({ page }) => {
     await signIn(page, "admin@travelxm.test");
-    await page.goto("/admin");
-    const nav = page.getByRole("navigation", { name: "Admin" });
-    await nav.getByRole("link", { name: "PDF Optimizer", exact: true }).click();
+    await page.goto("/admin/tools/pdf-optimizer");
     await expect(page.getByRole("heading", { name: "PDF Optimizer", level: 1 })).toBeVisible();
     await expect(page.getByText("Drop your PDFs here")).toBeVisible();
-    await nav.getByRole("link", { name: "Email Images", exact: true }).click();
+    await page.goto("/admin/tools/email-images");
     await expect(page.getByRole("heading", { name: "Email Images", level: 1 })).toBeVisible();
     await expect(page.getByText("Drop your email .zip here")).toBeVisible();
   });
@@ -60,7 +58,7 @@ test.describe("admin tools", () => {
     await expect(nav.getByRole("link", { name: "Email Images", exact: true })).toHaveCount(0);
     for (const path of ["/admin/tools/pdf-optimizer", "/admin/tools/email-images"]) {
       await page.goto(path);
-      await expect(page).toHaveURL(/\/admin$/);
+      await expect(page).toHaveURL(/\/admin\/my-day$/);
     }
     expect((await page.request.post(PRESIGN, { data: presignBody })).status()).toBe(403);
   });

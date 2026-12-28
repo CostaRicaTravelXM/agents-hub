@@ -6,6 +6,7 @@ import { requireViewer } from "@/lib/auth";
 import { listEssentials, type Essential } from "@/lib/hub/essentials-queries";
 import { LAYERS, LAYER_INTRO, LAYER_LABEL, productCountLabel, type Layer } from "@/lib/hub/essentials";
 import { Page } from "@/components/shell/app-shell";
+import { Tour } from "@/components/shell/tour";
 import { EssentialsMotion } from "@/components/hub/essentials-motion";
 import { MediaCard } from "@/components/hub/media-card";
 import { Button } from "@/components/ui/button";
@@ -16,14 +17,14 @@ export const metadata: Metadata = { title: "Travel Essentials" };
 
 const anchor: Record<Layer, string> = { general: "general", region: "by-region", activity: "by-activity" };
 
-function PathCard({ icon, tint, title, body, href, action }: { icon: React.ReactNode; tint: string; title: string; body: string; href: string; action: string }) {
+function PathCard({ tour, icon, tint, title, body, href, action }: { tour: string; icon: React.ReactNode; tint: string; title: string; body: string; href: string; action: string }) {
   const label = (
     <>
       {action} <ArrowRight aria-hidden className="transition-[translate] duration-200 ease-standard group-hover:translate-x-0.5" />
     </>
   );
   return (
-    <div className="flex flex-col gap-4 rounded-lg border border-line bg-card p-5 sm:flex-row md:p-6">
+    <div data-tour={tour} className="flex flex-col gap-4 rounded-lg border border-line bg-card p-5 sm:flex-row md:p-6">
       <span aria-hidden className={`grid size-12 shrink-0 place-items-center rounded-md text-ink md:size-14 ${tint}`}>
         {icon}
       </span>
@@ -88,6 +89,7 @@ export default async function TravelEssentialsPage() {
           <>
             <div className="mt-5 grid gap-5 md:grid-cols-2">
               <PathCard
+                tour="essentials-you"
                 icon={<ShoppingBag className="size-6 stroke-[1.75]" />}
                 tint="bg-sunset/20"
                 title="For you: shop for your own trip"
@@ -96,6 +98,7 @@ export default async function TravelEssentialsPage() {
                 action={first ? `Start with ${first.title}` : "See the packing lists"}
               />
               <PathCard
+                tour="essentials-clients"
                 icon={<Send className="size-6 stroke-[1.75]" />}
                 tint="bg-turquoise/15"
                 title="For your clients: recommend a list"
@@ -106,7 +109,7 @@ export default async function TravelEssentialsPage() {
             </div>
 
             <div id="collections" className="scroll-mt-6 pt-12 md:pt-16">
-              <nav aria-label="Kinds of packing list" className="flex flex-wrap gap-2">
+              <nav data-tour="essentials-kinds" aria-label="Kinds of packing list" className="flex flex-wrap gap-2">
                 {groups.map((g) => (
                   <a
                     key={g.layer}
@@ -128,6 +131,7 @@ export default async function TravelEssentialsPage() {
           <EmptyState className="mt-8" icon={<ShoppingBag aria-hidden />} title="No packing lists yet" body="When TravelXM publishes a packing list it appears here." />
         )}
       </EssentialsMotion>
+      <Tour name="hub.travel-essentials" />
     </Page>
   );
 }

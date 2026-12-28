@@ -8,6 +8,10 @@ import { useEffect, useState, type CSSProperties } from "react";
  * cut the Submit button off. So on phones the frame is one screen tall and the form
  * scrolls inside it, whatever Zoho reports. From tablet width up it grows with the
  * reported height plus a margin, so the page scrolls as one.
+ *
+ * Zoho's form is never narrower than 300px. On the smallest phones (320px) the
+ * page margins left the frame 288px, and the form slid sideways under the finger,
+ * so below 360px the frame runs to the edges of the screen.
  */
 const MARGIN = 120;
 
@@ -27,7 +31,7 @@ export function ZohoFormFrame({ src, title }: { src: string; title: string }) {
   }, []);
 
   return (
-    <div className="relative overflow-hidden rounded-lg bg-card shadow-card">
+    <div className="relative overflow-hidden rounded-lg bg-card shadow-card max-[359px]:-mx-4 max-[359px]:rounded-none">
       {!loaded ? (
         <div className="absolute inset-x-0 top-0 p-6" aria-live="polite">
           <p className="text-[16px] text-muted">Loading the form…</p>

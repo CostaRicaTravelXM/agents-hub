@@ -51,7 +51,7 @@ To start over: `npm run db:reset && npm run seed`.
 npm run typecheck
 npx eslint .
 npm test              # Vitest unit tests
-npm run test:db       # pgTAP: access rules, module locks, progress, quizzes, certificates (36 tests)
+npm run test:db       # pgTAP: access rules, module locks, progress, quizzes, certificates, quotes, emails
 npm run test:e2e      # Playwright against the running local stack (uses installed Chrome)
 ```
 
@@ -132,7 +132,7 @@ app/actions           server actions (auth, learning, profile, admin, hub-admin)
 components/shell      app shell, nav-config (the single list every nav reads), sidebar, bottom tabs, More sheet
 components/hub        module tile, media card, detail hero and layout, sticky CTA, interest page, Drive browser
 components/books      the page-turn reader
-components/ui         brand primitives (Button, inputs, Card, Badge, Tag, Tabs, Dialog, Toast, Tooltip…)
+components/ui         brand primitives (Button, inputs, Card, Badge, Tag, Dialog, Toast…)
 components/learning   player, quiz runner, syllabus, cards, charts
 components/admin      course builder, lesson and quiz editors, hub forms, uploader
 lib                   Supabase clients, auth, queries, storage, certificate PDF; lib/hub (queries, CTA pre-fill,

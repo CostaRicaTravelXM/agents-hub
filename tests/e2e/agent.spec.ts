@@ -1,27 +1,27 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { courses } from "../../scripts/seed-content.mts";
 import { adminClient } from "./admin-client";
-import { markComplete, register, signIn, uniqueEmail, watchVideo } from "./helpers";
+import { answerQuiz, createTestCourse } from "./course-fixture";
+import { answerFirstQuestions, markComplete, register, signIn, uniqueEmail, watchVideo } from "./helpers";
 
 // The seeded catalog: the real masterclasses, plus a partner-only one and a draft.
 const open = courses.filter((c) => c.visibility !== "groups" && c.status !== "draft");
 const partner = courses.find((c) => c.visibility === "groups")!;
 const draft = courses.find((c) => c.status === "draft")!;
-const quizOf = (c: (typeof courses)[number]) => c.modules[0].lessons.find((l) => l.type === "quiz")!.quiz!;
-
-/** Answer options are labelled "A …", "B …"; pick the one whose text is exactly this. */
-const option = (page: Page, text: string) => page.getByRole("radio").filter({ has: page.getByText(text, { exact: true }) });
 
 test.describe("travel agent journey", () => {
   test("register, see public masterclasses only, join a group by invite link", async ({ page }) => {
     const email = uniqueEmail("agent");
-    await register(page, { name: "Erin Test", email, next: "/join/PARTNER27" });
+    await register(page, { name: "Erin Test", email, next: "/join/PARTNER27", questions: false });
 
     // Back on the invite page after registering.
     await expect(page).toHaveURL(/\/join\/PARTNER27/);
     await expect(page.getByRole("heading", { name: "Partner Agencies 2027" })).toBeVisible();
 
+    // The two questions come with the first page inside the Hub.
     await page.goto("/courses");
+    await answerFirstQuestions(page);
+    await expect(page).toHaveURL(/\/courses$/);
     await expect(page.getByRole("heading", { name: open[0].title })).toBeVisible();
     await expect(page.getByRole("heading", { name: partner.title })).toHaveCount(0);
     // Drafts are never listed.
@@ -73,54 +73,87 @@ test.describe("travel agent journey", () => {
     }
   });
 
+  // These tests make their own short course (a 20-second video and a shuffled quiz), so
+  // they do not depend on the catalog: the imported masterclasses run for half an
+  // hour each and shuffle their questions.
   test("watch a masterclass, pass its quiz and receive a verifiable certificate", async ({ page }) => {
     const name = "Quinn Certified";
-    const course = open[0];
-    const quiz = quizOf(course);
-    await register(page, { name, email: uniqueEmail("cert") });
-    await page.goto(`/courses/${course.slug}`);
-    await page.getByRole("link", { name: /Start course/ }).click();
-    await expect(page.getByText(/watch 90% to complete/)).toBeVisible();
-    await watchVideo(page);
+    const course = await createTestCourse();
+    try {
+      const email = uniqueEmail("cert");
+      await register(page, { name, email });
+      await page.goto(`/courses/${course.slug}`);
+      await page.getByRole("link", { name: /Start course/ }).click();
+      await expect(page.getByText(/watch 90% to complete/)).toBeVisible();
+      await watchVideo(page);
 
-    await page.getByRole("link", { name: /Quiz/ }).first().click();
-    await page.getByRole("button", { name: /Start quiz/ }).click();
-    for (const [i, q] of quiz.questions.entries()) {
-      await option(page, q.options[q.correct[0]]).click();
-      await page.getByRole("button", { name: i === quiz.questions.length - 1 ? "Submit answers" : "Next", exact: true }).click();
+      await page.getByRole("link", { name: /Quiz/ }).first().click();
+      await page.getByRole("button", { name: /Start quiz/ }).click();
+      await answerQuiz(page, "right");
+      await expect(page.getByText("100%").first()).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Well done" })).toBeVisible();
+
+      await page.goto("/certificates");
+      await expect(page.getByRole("heading", { name: course.title })).toBeVisible();
+      const code = await page.getByText(/TXM-\d{4}-[A-Z2-9]{6}/).first().innerText();
+      const match = code.match(/TXM-\d{4}-[A-Z2-9]{6}/)![0];
+
+      const pdf = await page.request.get(`/api/certificates/${match}`);
+      expect(pdf.status()).toBe(200);
+      expect(pdf.headers()["content-type"]).toContain("application/pdf");
+
+      await page.context().clearCookies();
+      await page.goto(`/verify/${match}`);
+      await expect(page.getByText("This certificate is genuine")).toBeVisible();
+      await expect(page.getByRole("heading", { name })).toBeVisible();
+
+      // A corrected name shows on the certificate already given.
+      const { error } = await adminClient().from("profiles").update({ last_name: "Corrected", full_name: "Quinn Corrected" }).eq("email", email);
+      expect(error).toBeNull();
+      await page.reload();
+      await expect(page.getByRole("heading", { name: "Quinn Corrected" })).toBeVisible();
+    } finally {
+      await course.remove();
     }
-    await expect(page.getByText("100%").first()).toBeVisible();
-    await expect(page.getByRole("heading", { name: "Well done" })).toBeVisible();
-
-    await page.goto("/certificates");
-    await expect(page.getByRole("heading", { name: course.title })).toBeVisible();
-    const code = await page.getByText(/TXM-\d{4}-[A-Z2-9]{6}/).first().innerText();
-    const match = code.match(/TXM-\d{4}-[A-Z2-9]{6}/)![0];
-
-    const pdf = await page.request.get(`/api/certificates/${match}`);
-    expect(pdf.status()).toBe(200);
-    expect(pdf.headers()["content-type"]).toContain("application/pdf");
-
-    await page.context().clearCookies();
-    await page.goto(`/verify/${match}`);
-    await expect(page.getByText("This certificate is genuine")).toBeVisible();
-    await expect(page.getByRole("heading", { name })).toBeVisible();
   });
 
   test("a failed quiz shows the score and allows a retry", async ({ page }) => {
-    const course = open[0];
-    const quiz = quizOf(course);
-    await register(page, { name: "Fay Retry", email: uniqueEmail("retry") });
-    await page.goto(`/courses/${course.slug}`);
-    await page.getByRole("link", { name: /Quiz/ }).first().click();
-    await page.getByRole("button", { name: /Start quiz/ }).click();
-    for (const [i, q] of quiz.questions.entries()) {
-      const wrong = q.options.findIndex((_, oi) => !q.correct.includes(oi));
-      await option(page, q.options[wrong]).click();
-      await page.getByRole("button", { name: i === quiz.questions.length - 1 ? "Submit answers" : "Next", exact: true }).click();
+    const course = await createTestCourse();
+    try {
+      await register(page, { name: "Fay Retry", email: uniqueEmail("retry") });
+      await page.goto(`/courses/${course.slug}`);
+      await page.getByRole("link", { name: /Quiz/ }).first().click();
+      await page.getByRole("button", { name: /Start quiz/ }).click();
+      // The connection drops as the answers are sent: the page stays, with the answers in it.
+      const submit = page.getByRole("button", { name: "Submit answers", exact: true });
+      await page.route("**/learn/**", (route) => (route.request().method() === "POST" ? route.abort("internetdisconnected") : route.fallback()));
+      await answerQuiz(page, "wrong");
+      await expect(page.getByText("We could not reach the Hub. Nothing on this page is lost.")).toBeVisible();
+      await expect(submit).toBeEnabled();
+      await page.unroute("**/learn/**");
+      await submit.click();
+      await expect(page.getByText("Not passed yet")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    } finally {
+      await course.remove();
     }
-    await expect(page.getByText("Not passed yet")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  });
+
+  test("a course page names its own category, not always Masterclass", async ({ page }) => {
+    const course = await createTestCourse({ category: "E2E Destinations" });
+    try {
+      await signIn(page, "agent@travelxm.test");
+      await page.goto(`/courses/${course.slug}`);
+      await expect(page.getByRole("heading", { level: 1 })).toHaveText(course.title);
+      // The pill under the title and the way back both use the category of this course.
+      await expect(page.getByRole("listitem").filter({ hasText: course.category!.name }).first()).toBeVisible();
+      await expect(page.getByRole("listitem").filter({ hasText: /^Masterclass$/ })).toHaveCount(0);
+      const back = page.getByRole("link", { name: course.category!.name }).first();
+      await expect(back).toHaveAttribute("href", `/courses?category=${course.category!.slug}`);
+      await expect(page.getByRole("heading", { name: "About this course" })).toBeVisible();
+    } finally {
+      await course.remove();
+    }
   });
 
   test("resources download through a signed link", async ({ page }) => {

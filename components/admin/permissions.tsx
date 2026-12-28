@@ -3,7 +3,7 @@
 import { createContext, useContext } from "react";
 import { usePathname } from "next/navigation";
 import { Eye } from "lucide-react";
-import { allows, moduleForPath, type Action, type ModuleKey, type Permissions } from "@/lib/permissions";
+import { allows, hasFullAccess, moduleForPath, type Action, type ModuleKey, type Permissions } from "@/lib/permissions";
 
 const PermissionsContext = createContext<Permissions>({});
 
@@ -20,7 +20,8 @@ export function useCan(action: Action | Action[], module?: ModuleKey) {
   const permissions = useContext(PermissionsContext);
   const pathname = usePathname();
   const area = module ?? moduleForPath(pathname);
-  if (!area) return false;
+  // Team and Roles are in no area: only admins open them.
+  if (!area) return hasFullAccess(permissions);
   return (Array.isArray(action) ? action : [action]).some((a) => allows(permissions, area, a));
 }
 

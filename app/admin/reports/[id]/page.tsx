@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { can, requirePermission } from "@/lib/auth";
+import { deleteReport } from "@/app/actions/reports";
+import { MoreMenu } from "@/components/admin/editor";
 import { ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { mailConfigured } from "@/lib/mail";
@@ -33,10 +35,21 @@ export default async function EditReportPage({ params }: PageProps<"/admin/repor
         back={{ href: "/admin/reports", label: "Reports" }}
         title={item.name}
         description={
-          <span className="inline-flex flex-wrap items-center gap-2">
+          <span className="inline-flex items-center gap-2">
             <StatusDot tone={item.enabled ? "success" : "muted"} />
             {item.enabled ? `${cadenceLabel(cadence)}. Next: ${formatClose(nextClose(cadence, now))}, 6 pm Costa Rica time` : "Paused"}
           </span>
+        }
+        actions={
+          <MoreMenu
+            remove={{
+              run: deleteReport.bind(null, item.id),
+              label: "Delete this report",
+              title: `Delete “${item.name}”?`,
+              body: "It stops being sent and its history is removed. This cannot be undone.",
+              after: "/admin/reports",
+            }}
+          />
         }
       />
       {canSend ? null : <MailNotice />}
@@ -46,7 +59,7 @@ export default async function EditReportPage({ params }: PageProps<"/admin/repor
             <ReportForm key={item.updated_at} item={item} categories={categories ?? []} />
           </ViewOnly>
         </div>
-        <Panel title="Preview and send" description="How the saved report looks with today’s numbers. Save your changes first to see them here.">
+        <Panel title="Preview and send" description="How it looks with today’s numbers, once your changes are saved.">
           <ReportSend
             key={item.updated_at}
             id={item.id}
@@ -54,8 +67,9 @@ export default async function EditReportPage({ params }: PageProps<"/admin/repor
             yourEmail={viewer.email}
             canSend={canSend}
             canSendAll={can(viewer, "reports", "update")}
+            everythingNext={item.everything_next}
             today={reportToday(now)}
-            periods={{ current: periodLabel(choosePeriod(cadence, "current", now)), last: periodLabel(choosePeriod(cadence, "last", now)) }}
+            periods={{ current: periodLabel(choosePeriod(cadence, "current", now)), last: periodLabel(choosePeriod(cadence, "last", now)), all: periodLabel(choosePeriod(cadence, "all", now)) }}
           />
         </Panel>
       </div>

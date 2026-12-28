@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { strFromU8, unzipSync } from "fflate";
 import { buildReport, type CompletionRow } from "@/lib/reports/build";
-import { reportFileName, reportSheets, reportXlsx } from "@/lib/reports/excel";
+import type { AgentInfo } from "@/lib/hub/agent-facts";
+import { reportFileName, reportSheets, reportXlsx, workbookSheets, workbookXlsx } from "@/lib/reports/excel";
 import { buildXlsx } from "@/lib/reports/xlsx";
-import { escapeHtml, renderReportHtml, renderReportText, reportSubject } from "@/lib/reports/render";
-import { choosePeriod, closeBefore, customPeriod, lastClose, nextClose, periodEndingAt, periodLabel, reportToday } from "@/lib/reports/schedule";
+import { renderReportHtml, renderReportText, reportSubject } from "@/lib/reports/render";
+import { escapeHtml } from "@/lib/hub/email-templates";
+import { choosePeriod, closeBefore, customPeriod, everythingUpTo, lastClose, nextClose, periodEndingAt, periodFromQuery, periodLabel, reportToday } from "@/lib/reports/schedule";
 
 // 6 pm in Costa Rica is midnight UTC the next day.
 const cr = (iso: string) => new Date(`${iso}-06:00`);
 
-describe("report schedule", () => {
-  const twice = { frequency: "semimonthly", weekday: 0 } as const;
+const twice = { frequency: "semimonthly", weekday: 0 } as const;
 
+describe("report schedule", () => {
   it("covers the days chosen by hand exactly as the automatic report for those days would", () => {
     const now = cr("2026-12-20T10:00:00");
     expect(reportToday(now)).toBe("2026-12-20");
@@ -119,6 +121,11 @@ describe("buildReport", () => {
       { ...agent("dan", "Dan Soto"), createdAt: cr("2026-12-02T09:00:00").toISOString() },
       { ...agent("old", "Old Timer"), createdAt: cr("2026-11-01T09:00:00").toISOString() },
     ],
+    certificates: [
+      { agent: cleo, title: "Selling Costa Rica", code: "TXM-CLEO", issuedAt: cr("2026-12-14T10:01:00").toISOString() },
+      { agent: ana, title: "Guanacaste", code: "TXM-ANA", issuedAt: cr("2026-12-03T10:01:00").toISOString() },
+      { agent: ben, title: "Guanacaste", code: "TXM-BEN", issuedAt: cr("2026-10-02T10:01:00").toISOString() },
+    ],
   });
 
   it("counts only completions inside the period, of the courses it covers", () => {
@@ -142,13 +149,13 @@ describe("buildReport", () => {
   });
 
   it("has no graduates when the report covers no courses", () => {
-    const none = buildReport({ period, scope: "All courses", unit: "courses", courses: [], completions: [done(ana, "c1", "2026-12-03T10:00:00")], newAgents: [] });
+    const none = buildReport({ period, scope: "All courses", unit: "courses", courses: [], completions: [done(ana, "c1", "2026-12-03T10:00:00")], newAgents: [], certificates: [] });
     expect(none.graduates).toEqual([]);
     expect(none.totals.completions).toBe(0);
   });
 
   it("renders a branded email that escapes what agents typed", () => {
-    const sneaky = buildReport({ period, scope: "Masterclasses", unit: "masterclasses", courses, completions: [done({ ...ana, name: "<script>alert(1)</script>" }, "c1", "2026-12-03T10:00:00")], newAgents: [] });
+    const sneaky = buildReport({ period, scope: "Masterclasses", unit: "masterclasses", courses, completions: [done({ ...ana, name: "<script>alert(1)</script>" }, "c1", "2026-12-03T10:00:00")], newAgents: [], certificates: [] });
     const options = { name: "Masterclass completions", note: "Hello <b>team</b>", sections: ["graduates", "completions", "courses", "new_agents"] as const, appUrl: "https://hub.travelxm.com" };
     const html = renderReportHtml(sneaky, { ...options, sections: [...options.sections] });
     expect(html).not.toContain("<script>");
@@ -159,25 +166,54 @@ describe("buildReport", () => {
     expect(escapeHtml(`"a" & 'b'`)).toBe("&quot;a&quot; &amp; &#39;b&#39;");
 
     const full = renderReportHtml(report, { ...options, sections: ["graduates"] });
-    expect(full).toContain("New this period: 1");
+    expect(full).toContain("New in this period: 1");
     expect(full).toContain("Completed all 2 masterclasses");
     expect(full).not.toContain("Totals per course");
     expect(renderReportText(report, { ...options, sections: ["graduates", "completions"] })).toContain("* NEW Ana Mora, Sun Travel");
   });
-  it("puts an Excel button under each list only when the links are given", () => {
+  it("says what the attached Excel holds, and carries no download link", () => {
     const options = { name: "Masterclass completions", sections: ["graduates", "completions"] as ("graduates" | "completions")[], appUrl: "https://hub.travelxm.com" };
-    const downloads = { graduates: "https://hub.travelxm.com/api/reports/download/abc?list=graduates", completions: "https://hub.travelxm.com/api/reports/download/abc?list=completions" };
-    expect(renderReportHtml(report, options)).not.toContain("in Excel");
-    const html = renderReportHtml(report, { ...options, downloads });
-    expect(html).toContain(`href="${downloads.graduates}"`);
-    expect(html).toContain(`href="${downloads.completions}"`);
-    expect(html.match(/Download this list in Excel \(2 agents\)/g)).toHaveLength(2);
-    // A section left out of the report has no button either.
-    expect(renderReportHtml(report, { ...options, sections: ["graduates"], downloads })).not.toContain("list=completions");
-    expect(renderReportText(report, { ...options, downloads })).toContain(`Full list in Excel: ${downloads.completions}`);
-    // Nothing to download from an empty list.
-    const quiet = buildReport({ period, scope: "Masterclasses", unit: "masterclasses", courses, completions: [], newAgents: [] });
-    expect(renderReportHtml(quiet, { ...options, downloads })).not.toContain("in Excel");
+    const note = "The Excel file attached to this email has the details of every agent and the 2 certificates received in this period. Agents who completed all 2 masterclasses are in yellow.";
+    expect(renderReportHtml(report, options)).toContain(note);
+    expect(renderReportText(report, options)).toContain(note);
+    expect(renderReportHtml(report, options)).not.toContain("/api/reports/download");
+  });
+
+  it("speaks of everything so far when the report covers it all", () => {
+    const all = everythingUpTo(cr("2026-12-15T18:00:00"));
+    const options = { name: "Masterclass completions", sections: ["graduates", "completions", "courses"] as ("graduates" | "completions" | "courses")[], appUrl: "https://hub.travelxm.com" };
+    const html = renderReportHtml({ ...report, period: all, graduates: report.graduates.filter((a) => a.newGraduate) }, options);
+    expect(html).toContain("Everything up to Dec 15, 2026");
+    expect(html).toContain("Completions so far");
+    expect(html).not.toMatch(/this period/i);
+    expect(periodFromQuery(twice, new URLSearchParams("period=all"), cr("2026-12-15T18:00:00"))).toEqual(all);
+  });
+
+  it("puts the whole report in one file: details, certificates, who completed everything in yellow, and all of Zoho", () => {
+    const info = new Map<string, AgentInfo>([
+      ["ana", { profile: { company: "Sun Travel", country: "US", phone: "+1 305 555 0100", job_title: null, is_independent: false }, answers: { host_affiliated: "yes", host_agency: "Cruise Brothers" }, intake: null, crm: { module: "Contacts", id: "1", record: { Mailing_City: "Miami", Partner_Type: "Travel Agent under host agency", Rating: "Gold", $locked: true } } }],
+    ]);
+    const [agents, certificates, everything, newAgents, zoho] = workbookSheets(report, info);
+    const cellOf = (sheet: typeof agents, row: number, header: string) => sheet.rows[row][sheet.columns.findIndex((c) => c.header === header)];
+    expect(agents.rows.map((r) => r.slice(0, 6))).toEqual([
+      ["Ana Mora", "ana@agency.test", "Yes", "2 of 2", 1, "Guanacaste"],
+      ["Cleo Vargas", "cleo@agency.test", "No", "1 of 2", 1, "Selling Costa Rica"],
+    ]);
+    expect(["Phone", "City", "Works as", "Company or agency", "Host agency"].map((h) => cellOf(agents, 0, h))).toEqual(["+1 305 555 0100", "Miami", "Travel Agent under host agency", "Sun Travel", "Cruise Brothers"]);
+    expect([...agents.highlight!]).toEqual([0]);
+    expect(certificates.rows.map((r) => [r[0], r[2], r[4]])).toEqual([["Cleo Vargas", "Selling Costa Rica", "TXM-CLEO"], ["Ana Mora", "Guanacaste", "TXM-ANA"]]);
+    expect([...certificates.highlight!]).toEqual([1]);
+    expect(everything.name).toBe("Completed all 2");
+    expect(everything.rows.map((r) => r[0])).toEqual(["Ana Mora", "Ben Ruiz"]);
+    expect(newAgents.rows.map((r) => r[0])).toEqual(["Dan Soto"]);
+    expect(zoho.columns.map((c) => c.header)).toEqual(["Name", "Email", "Mailing City", "Partner Type", "Rating"]);
+    expect(reportFileName(report)).toBe("travelxm-agents-dec-1-15-2026.xlsx");
+
+    const xml = strFromU8(unzipSync(workbookXlsx(report, info))["xl/worksheets/sheet1.xml"]);
+    // Ana's row is coloured all the way, empty cells too; Cleo's is not.
+    expect(xml).toContain('<c r="A2" t="inlineStr" s="3">');
+    expect(xml).toMatch(/<c r="[A-Z]+2" s="3"\/>/);
+    expect(xml).toContain('<c r="A3" t="inlineStr"><is>');
   });
 
   it("lists everyone who completed everything, and everyone who finished something, for Excel", () => {

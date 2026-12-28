@@ -9,7 +9,7 @@ export type Action = (typeof ACTIONS)[number];
 
 export const ACTION_LABEL: Record<Action, string> = { read: "View", create: "Create", update: "Edit", delete: "Delete" };
 
-export type ModuleKey = "overview" | "reports" | "courses" | "categories" | "agents" | "groups" | "quotes" | "notifications" | "fam_trips" | "offers" | "books" | "links" | "faqs" | "travel_essentials";
+export type ModuleKey = "overview" | "reports" | "courses" | "categories" | "agents" | "groups" | "quotes" | "notifications" | "fam_trips" | "offers" | "books" | "links" | "faqs" | "travel_essentials" | "home";
 
 export type ModuleDef = {
   key: ModuleKey;
@@ -32,7 +32,7 @@ export const MODULE_GROUPS: ModuleGroup[] = [
   {
     label: "Insights",
     modules: [
-      { key: "overview", label: "Overview", hint: "The numbers on the first page and the spreadsheet exports.", href: "/admin", actions: ["read"] },
+      { key: "overview", label: "Overview", hint: "The learning numbers and the spreadsheet exports.", href: "/admin/overview", actions: ["read"] },
       { key: "reports", label: "Reports", hint: "Scheduled email reports. Edit includes sending one now.", href: "/admin/reports", actions: ALL },
     ],
   },
@@ -81,6 +81,13 @@ export const MODULE_GROUPS: ModuleGroup[] = [
   {
     label: "Hub content",
     modules: [
+      {
+        key: "home",
+        label: "Home",
+        hint: "The first page advisors see: its two banners and the order of its sections.",
+        href: "/admin/home",
+        actions: ["read", "update"],
+      },
       { key: "fam_trips", label: "FAM Trips", hint: "Familiarisation trips agents can apply for.", href: "/admin/fam-trips", actions: ALL },
       { key: "offers", label: "Offers", hint: "Current offers and their files.", href: "/admin/offers", actions: ALL },
       { key: "books", label: "Books", hint: "PDF guides agents read page by page.", href: "/admin/books", actions: ALL },
@@ -92,7 +99,6 @@ export const MODULE_GROUPS: ModuleGroup[] = [
 ];
 
 export const MODULES: ModuleDef[] = MODULE_GROUPS.flatMap((g) => g.modules);
-const BY_KEY = new Map(MODULES.map((m) => [m.key, m]));
 
 export type Permissions = Partial<Record<ModuleKey, Action[]>>;
 
@@ -134,12 +140,16 @@ export function canUpload(permissions: Permissions) {
   return MODULES.some((m) => allowsAny(permissions, m.key, "create", "update"));
 }
 
+/** Every action in every area, as admins hold it. */
+export function hasFullAccess(permissions: Permissions) {
+  return MODULES.every((m) => m.actions.every((a) => allows(permissions, m.key, a)));
+}
+
 /** "Full access", "View only", "No access" or the areas by name, for lists. */
 export function summarizePermissions(permissions: Permissions) {
   const open = readableModules(permissions);
   if (!open.length) return "No access to Admin";
-  const full = MODULES.every((m) => m.actions.every((a) => allows(permissions, m.key, a)));
-  if (full) return "Full access";
+  if (hasFullAccess(permissions)) return "Full access";
   const names = open.map((m) => m.label).join(", ");
   const viewOnly = open.every((m) => (permissions[m.key] ?? []).length === 1);
   return viewOnly ? `View only: ${names}` : names;
@@ -147,14 +157,9 @@ export function summarizePermissions(permissions: Permissions) {
 
 /** Which area an Admin page belongs to, from its address. */
 export function moduleForPath(pathname: string): ModuleKey | null {
-  if (pathname === "/admin") return "overview";
   if (pathname.startsWith("/admin/lessons")) return "courses";
-  const hit = MODULES.find((m) => m.href !== "/admin" && (pathname === m.href || pathname.startsWith(`${m.href}/`)));
+  const hit = MODULES.find((m) => pathname === m.href || pathname.startsWith(`${m.href}/`));
   return hit?.key ?? null;
-}
-
-export function moduleDef(key: ModuleKey) {
-  return BY_KEY.get(key)!;
 }
 
 export function actionLabel(module: ModuleDef, action: Action) {

@@ -4,6 +4,7 @@ import { refresh } from "next/cache";
 import { z } from "zod";
 import { fail as failBase, permClient, uuid, type Result } from "@/lib/actions";
 import { moveInOrder, sortByOrder } from "@/lib/hub/faqs";
+import { staleSave, updateOpened, type Saved } from "@/lib/hub/stale-save";
 import { slugify } from "@/lib/utils";
 
 type Id = { id: string };
@@ -12,8 +13,8 @@ type Client = Awaited<ReturnType<typeof permClient>>["supabase"];
 /** The shared wording, plus the two mistakes only FAQs can make. */
 function fail(e: unknown) {
   const r = failBase(e);
-  if (/hub_faqs_question_idx/.test(r.error)) return { ok: false as const, error: "That question is already in this category." };
-  if (/hub_faq_categories_(name_idx|slug_key)/.test(r.error)) return { ok: false as const, error: "There is already a category with that name." };
+  if (/hub_faqs_question_idx/.test(r.error)) return { ok: false as const, error: "That question is already in this category.", field: "question" };
+  if (/hub_faq_categories_(name_idx|slug_key)/.test(r.error)) return { ok: false as const, error: "There is already a category with that name.", field: "name" };
   return r;
 }
 
@@ -34,22 +35,20 @@ const faqSchema = z.object({
   status: z.enum(["draft", "published", "archived"]),
 });
 
-export async function saveFaq(id: string | null, input: z.input<typeof faqSchema>): Promise<Result<Id>> {
+export async function saveFaq(id: string | null, input: z.input<typeof faqSchema>, openedAt: string | null = null): Promise<Saved<Id>> {
   try {
     const { supabase } = await permClient("faqs", id ? "update" : "create");
     const v = faqSchema.parse(input);
     if (id) {
-      const { data: before, error: missing } = await supabase.from("hub_faqs").select("category_id").eq("id", uuid.parse(id)).single();
+      const { data: before, error: missing } = await supabase.from("hub_faqs").select("category_id").eq("id", uuid.parse(id)).maybeSingle();
       if (missing) throw missing;
+      if (!before) return staleSave("gone");
       // A question moved to another category goes to the end of it.
       const moved = before.category_id !== v.category_id;
-      const { error } = await supabase
-        .from("hub_faqs")
-        .update(moved ? { ...v, sort_order: await nextFaqOrder(supabase, v.category_id) } : v)
-        .eq("id", id);
-      if (error) throw error;
+      const saved = await updateOpened(supabase, "hub_faqs", id, openedAt, moved ? { ...v, sort_order: await nextFaqOrder(supabase, v.category_id) } : v);
+      if (!saved.ok) return saved;
       refresh();
-      return { ok: true, data: { id } };
+      return { ...saved, data: { id } };
     }
     const { data, error } = await supabase
       .from("hub_faqs")

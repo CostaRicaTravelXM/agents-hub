@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Plus } from "lucide-react";
+import { BookMarked, Plus } from "lucide-react";
 import { requirePermission } from "@/lib/auth";
 import { Can, ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { AdminHeader } from "@/components/admin/ui";
+import { Tour } from "@/components/shell/tour";
 import { HubAdminList } from "@/components/admin/hub-admin-list";
 import { Button } from "@/components/ui/button";
 
@@ -28,7 +29,7 @@ export default async function AdminBooksPage() {
     <>
       <AdminHeader
         title="Books"
-        description="PDF guides agents read page by page. Upload the PDF and a portrait cover."
+        description="Guides advisors read page by page in the Hub."
         actions={
           <Can action="create">
             <Button asChild>
@@ -40,8 +41,9 @@ export default async function AdminBooksPage() {
         }
       />
       <ViewOnly>
-        <HubAdminList table="hub_books" rows={rows} newHref="/admin/books/new" newLabel="New book" emptyTitle="No books yet" emptyBody="Upload the first PDF." />
+        <HubAdminList table="hub_books" rows={rows} newHref="/admin/books/new" newLabel="New book" emptyIcon={<BookMarked aria-hidden />} emptyTitle="No books yet" emptyBody="A book is a PDF advisors read page by page, without downloading it." />
       </ViewOnly>
+      <Tour name="admin.books" />
     </>
   );
 }

@@ -1,12 +1,11 @@
 "use client";
 
-import { useId, useState, useTransition } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { X } from "lucide-react";
-import { deleteReport, saveReport } from "@/app/actions/reports";
+import { saveReport } from "@/app/actions/reports";
 import { Checkbox, Field, Input, NativeSelect, Switch, Textarea } from "@/components/ui/form";
-import { notify } from "@/components/ui/toast";
-import { FormFooter } from "@/components/admin/hub-form-bits";
+import { Editor, MoreOptions } from "@/components/admin/editor";
 import { SECTIONS, SECTION_LABEL, type Section } from "@/lib/reports/build";
 import { FREQUENCIES, FREQUENCY_LABEL, WEEKDAYS, formatClose, nextClose, type Frequency } from "@/lib/reports/schedule";
 import type { Tables } from "@/lib/database.types";
@@ -17,7 +16,7 @@ const MAX_RECIPIENTS = 20;
 
 /** Type an address and press Enter, a comma or a space; pasting a list adds them all. */
 function RecipientsField({ value, onChange }: { value: string[]; onChange: (v: string[]) => void }) {
-  const id = useId();
+  const id = "report-recipients";
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -44,7 +43,7 @@ function RecipientsField({ value, onChange }: { value: string[]; onChange: (v: s
   };
 
   return (
-    <Field label="Send to" htmlFor={id} error={error} hint="Type an email address and press Enter. They do not need a Hub account. Everyone on the list sees who else received it.">
+    <Field label="Send to" htmlFor={id} error={error} hint="Type an email address and press Enter." help="They do not need a Hub account. Everyone on the list sees who else received it.">
       {value.length ? (
         <ul className="flex flex-wrap gap-2" aria-label="Recipients">
           {value.map((email) => (
@@ -54,7 +53,7 @@ function RecipientsField({ value, onChange }: { value: string[]; onChange: (v: s
                 type="button"
                 aria-label={`Remove ${email}`}
                 onClick={() => onChange(value.filter((v) => v !== email))}
-                className="grid size-7 shrink-0 place-items-center rounded-pill text-muted hover:bg-card hover:text-ink"
+                className="grid size-9 shrink-0 place-items-center rounded-pill text-muted hover:bg-card hover:text-ink"
               >
                 <X aria-hidden className="size-4 stroke-[2]" />
               </button>
@@ -97,7 +96,6 @@ function RecipientsField({ value, onChange }: { value: string[]; onChange: (v: s
 
 export function ReportForm({ item, categories }: { item?: Schedule; categories: { id: string; name: string }[] }) {
   const router = useRouter();
-  const [pending, start] = useTransition();
   const [name, setName] = useState(item?.name ?? "");
   const [frequency, setFrequency] = useState<Frequency>((item?.frequency as Frequency) ?? "semimonthly");
   const [weekday, setWeekday] = useState(item?.weekday ?? 5);
@@ -106,34 +104,25 @@ export function ReportForm({ item, categories }: { item?: Schedule; categories: 
   const [recipients, setRecipients] = useState<string[]>(item?.recipients ?? []);
   const [note, setNote] = useState(item?.note ?? "");
   const [enabled, setEnabled] = useState(item?.enabled ?? true);
-  const [error, setError] = useState<string | null>(null);
+  const [everythingNext, setEverythingNext] = useState(item?.everything_next ?? true);
   // Worked out in the browser on purpose: "next send" depends on the moment the page is looked at.
   const [now] = useState(() => new Date());
 
-  const submit = () =>
-    start(async () => {
-      setError(null);
-      const r = await saveReport(item?.id ?? null, { name, frequency, weekday, category_id: category || null, sections, recipients, note, enabled });
-      if (!r.ok) {
-        setError(r.error);
-        return void notify.error("Not saved", { description: r.error });
-      }
-      notify.success(item ? "Report saved" : "Report created");
-      if (!item && r.data) router.push(`/admin/reports/${r.data.id}`);
-    });
-
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        submit();
-      }}
+    <Editor
+      values={{ name, frequency, weekday, category_id: category || null, sections, recipients, note, enabled, everything_next: everythingNext }}
+      save={(v) => saveReport(item?.id ?? null, v)}
+      saveLabel={item ? "Save report" : "Create report"}
+      done={item ? "Report saved" : "Report created"}
+      onSaved={(data) => !item && data && router.push(`/admin/reports/${data.id}`)}
+      idOf={(name) => `report-${name.split(".")[0].replace("_id", "")}`}
       className="space-y-6"
-      noValidate
     >
-      <Field label="Report name" htmlFor="report-name" hint="Shown as the email subject and its title.">
-        <Input id="report-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Masterclass completions" />
+      <Field label="Report name" htmlFor="report-name" hint="Also the subject of the email.">
+        <Input id="report-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Masterclass completions" required />
       </Field>
+
+      <RecipientsField value={recipients} onChange={setRecipients} />
 
       <div className={frequency === "weekly" ? "grid gap-5 sm:grid-cols-[minmax(0,1fr)_200px]" : undefined}>
         <Field label="How often" htmlFor="report-frequency">
@@ -158,21 +147,14 @@ export function ReportForm({ item, categories }: { item?: Schedule; categories: 
         ) : null}
       </div>
       <p className="-mt-2 text-[15px] text-muted">
-        Goes out at 6 pm Costa Rica time and covers everything since the report before it. Next one: <strong className="font-semibold text-ink" suppressHydrationWarning>{formatClose(nextClose({ frequency, weekday }, now))}</strong>.
+        Next one: <strong className="font-semibold text-ink" suppressHydrationWarning>{formatClose(nextClose({ frequency, weekday }, now))}</strong>, 6 pm Costa Rica time. {everythingNext ? "It covers everything since the Hub opened; the ones after it, only what is new." : "It covers everything since the one before."}
       </p>
+      <label className="flex cursor-pointer items-center gap-3">
+        <Switch checked={everythingNext} onCheckedChange={setEverythingNext} aria-label="Include everything in the next email" />
+        <span className="font-ui text-[15px] font-semibold text-ink">Include everything in the next email</span>
+      </label>
 
-      <Field label="Courses in the report" htmlFor="report-category" hint="Only published courses count. “Completed everything” means every course in this choice.">
-        <NativeSelect id="report-category" value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="">All courses</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>
-              {c.name}
-            </option>
-          ))}
-        </NativeSelect>
-      </Field>
-
-      <fieldset>
+      <fieldset id="report-sections" tabIndex={-1}>
         <legend className="mb-3 font-ui text-[15px] font-semibold text-ink">What it shows</legend>
         <div className="space-y-3">
           {SECTIONS.map((s) => (
@@ -191,26 +173,26 @@ export function ReportForm({ item, categories }: { item?: Schedule; categories: 
         </div>
       </fieldset>
 
-      <RecipientsField value={recipients} onChange={setRecipients} />
-
-      <Field label="Opening note" htmlFor="report-note" optional hint="A line of your own at the top of every email.">
-        <Textarea id="report-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
-      </Field>
-
       <label className="flex cursor-pointer items-center gap-3">
         <Switch checked={enabled} onCheckedChange={setEnabled} aria-label="Send this report automatically" />
         <span className="font-ui text-[15px] font-semibold text-ink">{enabled ? "Sends automatically" : "Paused: nothing is sent until you turn it on"}</span>
       </label>
 
-      <FormFooter
-        pending={pending}
-        saveLabel={item ? "Save report" : "Create report"}
-        error={error}
-        onDelete={item ? () => deleteReport(item.id) : undefined}
-        deleteTitle={item ? `Delete “${item.name}”?` : undefined}
-        deleteBody="It stops being sent and its history is removed. This cannot be undone."
-        afterDelete="/admin/reports"
-      />
-    </form>
+      <MoreOptions inside={{ "Only some courses": Boolean(category), "Opening note": Boolean(note) }}>
+        <Field label="Courses in the report" htmlFor="report-category" hint="Only published courses count.">
+          <NativeSelect id="report-category" value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="">All courses</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="Opening note" htmlFor="report-note" optional hint="A line of your own at the top of every email.">
+          <Textarea id="report-note" rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} />
+        </Field>
+      </MoreOptions>
+    </Editor>
   );
 }

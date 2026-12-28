@@ -8,21 +8,25 @@ const db = vi.hoisted(() => ({
   rpc: vi.fn(),
   rows: {} as Record<string, unknown>,
   updates: [] as { table: string; values: Record<string, unknown> }[],
+  /** Makes a write fail, as when the database cannot be reached for a moment. */
+  failWrite: null as null | ((table: string, values: Record<string, unknown>) => boolean),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => ({
     rpc: db.rpc,
     from: (table: string) => {
       let write = false;
+      let refused = false;
       const builder: Record<string, unknown> = new Proxy(
         {},
         {
           get(_t, prop: string) {
-            if (prop === "then") return (resolve: (v: unknown) => void) => resolve({ data: write ? null : (db.rows[table] ?? null), error: null });
+            if (prop === "then") return (resolve: (v: unknown) => void) => resolve({ data: write ? null : (db.rows[table] ?? null), error: refused ? { message: "connection lost" } : null });
             return (...args: unknown[]) => {
               if (prop === "update" || prop === "insert") {
                 write = true;
                 db.updates.push({ table, values: args[0] as Record<string, unknown> });
+                refused = Boolean(db.failWrite?.(table, args[0] as Record<string, unknown>));
               }
               return builder;
             };
@@ -34,7 +38,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { pullQuoteStages, syncQuote } from "@/lib/hub/quote-sync";
+import { pullQuoteStages, refreshQuoteFromCrm, syncPendingQuotes, syncQuote } from "@/lib/hub/quote-sync";
 import { resetZohoToken, updateDeal } from "@/lib/zoho/client";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -85,6 +89,7 @@ beforeEach(() => {
   resetZohoToken();
   db.rpc.mockReset();
   db.updates = [];
+  db.failWrite = null;
   vi.stubEnv("ZOHO_CLIENT_ID", "id");
   vi.stubEnv("ZOHO_CLIENT_SECRET", "secret");
   vi.stubEnv("ZOHO_REFRESH_TOKEN", "refresh");
@@ -181,6 +186,37 @@ describe("the advisor in Zoho when a quote is requested", () => {
     expect(newAccount(calls).Partner_Type).toBe("Independent Travel Agent");
   });
 
+  it("types the new Account as a host agency when that is what the advisor answered in the Hub", async () => {
+    given(quote(), advisor(), { ...noTarget, answers: { partner_type: "Host Agency" } });
+    const calls = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Brand New Agency" }] }), none(), ok("A9"), converted("C7", "A9"), ...booking());
+    await syncQuote(1001);
+    expect(newAccount(calls).Partner_Type).toBe("Host Agency");
+  });
+
+  it("never makes an Account called \"Not provided yet\": the agency written in the Hub is used, and the Lead is given that name", async () => {
+    given();
+    const calls = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Not provided yet" }] }), none(), ok("A9"), ok("L1"), converted("C7", "A9"), ...booking());
+    await syncQuote(1001);
+
+    expect(calls[3].url).toContain("(Account_Name:equals:Sunlit Travel)");
+    expect(newAccount(calls).Account_Name).toBe("Sunlit Travel");
+    // Zoho only converts a Lead into the Account that carries the Lead's company name.
+    expect(calls[5]).toMatchObject({ method: "PUT", url: "https://api.zoho.test/crm/v7/Leads/L1" });
+    expect((calls[5].body!.data as Record<string, unknown>[])[0]).toEqual({ Company: "Sunlit Travel" });
+    expect(calls.some((c) => JSON.stringify(c.body ?? "").includes("Not provided yet"))).toBe(false);
+  });
+
+  it("files a Lead still marked \"Not provided yet\" under the shared Account when the Hub has no agency either", async () => {
+    given(quote(), advisor({ company: null }));
+    const calls = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Not provided yet" }] }), json({ data: [{ id: "A-IND", Account_Name: "Independent Travel Consultant" }] }), ok("L1"), converted("C7", "A-IND"), ...booking());
+    await syncQuote(1001);
+
+    expect(calls[3].url).toContain("(Account_Name:equals:Independent Travel Consultant)");
+    expect(where(calls, "POST", "/Accounts")).toHaveLength(0);
+    expect((calls[4].body!.data as Record<string, unknown>[])[0]).toEqual({ Company: "Independent Travel Consultant" });
+    expect(dealBody(calls).Account_Name).toEqual({ id: "A-IND" });
+  });
+
   it("says which step and which field Zoho refused, and makes no Booking", async () => {
     given();
     const refused = json({ data: [{ code: "MANDATORY_NOT_FOUND", status: "error", message: "required field not found", details: { api_name: "Partner_Type" } }] }, 400);
@@ -274,7 +310,7 @@ describe("the Booking", () => {
     const first = zoho(token(), none(), json({ data: [{ id: "L1", Company: "Sunlit Travel" }] }), json({ data: [{ id: "A5", Account_Name: "Sunlit Travel" }] }), converted(), ok("900001"), new Error("socket hang up"), new Error("socket hang up"), new Error("socket hang up"));
     await syncQuote(1001);
     // The Booking id was kept the moment Zoho answered, before anything else could fail.
-    expect(db.updates.find((u) => u.table === "hub_quote_requests")!.values).toMatchObject({ zoho_deal_id: "900001" });
+    expect(db.updates.find((u) => u.table === "hub_quote_requests" && "zoho_deal_id" in u.values)!.values).toMatchObject({ zoho_deal_id: "900001" });
     expect(savedOn("hub_quote_requests").crm_sync_error).toMatch(/Booking number not read.*Tag not added.*Request note not added/);
     expect(where(first, "POST", "/crm/v7/Deals").filter((c) => c.url.endsWith("/Deals"))).toHaveLength(1);
 
@@ -383,5 +419,156 @@ describe("stages and messages", () => {
     expect(applied).toEqual([["hub_quote_apply_crm_stage", { p_quote: 1001, p_status: "deposit_paid" }]]);
     // The Booking number Zoho gave in the meantime is taken too.
     expect(db.updates.some((u) => u.values.zoho_deal_number === "Booking-0965")).toBe(true);
+  });
+});
+
+describe("no second Booking when the Booking id could not be written down (Q5)", () => {
+  const known = { zoho_contact_id: "C7", zoho_account_id: "A5", zoho_owner_id: null };
+  const dealSaves = () => db.updates.filter((u) => u.table === "hub_quote_requests" && u.values.zoho_deal_id === "900001");
+  const creates = (calls: Call[]) => calls.filter((c) => c.method === "POST" && c.url.endsWith("/Deals"));
+
+  it("writes the Booking id again when the first write fails", async () => {
+    given(quote(), advisor(), known);
+    let failures = 1;
+    db.failWrite = (table, values) => table === "hub_quote_requests" && "zoho_deal_id" in values && !("crm_claimed_at" in values) && failures-- > 0;
+    const calls = zoho(token(), ...booking());
+    await syncQuote(1001);
+
+    expect(creates(calls)).toHaveLength(1);
+    // Refused once, written on the second try, and carried by the closing write too.
+    expect(dealSaves().length).toBeGreaterThanOrEqual(2);
+    expect(savedOn("hub_quote_requests").crm_sync_error).toBeNull();
+  });
+
+  it("notes that a Booking is about to be created before asking Zoho, so a later try knows to look first", async () => {
+    given(quote(), advisor(), known);
+    const calls = zoho(token(), ...booking());
+    await syncQuote(1001);
+    const firstWrite = db.updates.find((u) => u.table === "hub_quote_requests")!;
+    expect(firstWrite.values).toHaveProperty("crm_deal_create_started_at");
+    expect(creates(calls)).toHaveLength(1);
+  });
+
+  it("makes no Booking at all when that note cannot be written", async () => {
+    given(quote(), advisor(), known);
+    db.failWrite = (table, values) => table === "hub_quote_requests" && "crm_deal_create_started_at" in values;
+    const calls = zoho(token());
+    await syncQuote(1001);
+    expect(creates(calls)).toHaveLength(0);
+    expect(savedOn("hub_quote_requests").crm_sync_error).toMatch(/Booking not created/);
+  });
+
+  it("finds the Booking an earlier try created, by the request link in its description, instead of creating a second one", async () => {
+    // The earlier try created Booking 900001 in Zoho, then every write of its id failed.
+    given(quote({ crm_attempts: 2, crm_deal_create_started_at: "2026-12-22T01:00:00Z" }), advisor(), known);
+    const calls = zoho(
+      token(),
+      json({
+        data: [
+          { id: "800009", Description: "Requested in the TravelXM Agents Hub.\n\nConversation: https://hub.test/admin/quotes/10010" },
+          { id: "900001", Description: "Requested in the TravelXM Agents Hub.\n\nConversation: https://hub.test/admin/quotes/1001" },
+        ],
+      }),
+      dealRead(),
+      ok(),
+      ok(),
+    );
+    await syncQuote(1001);
+
+    expect(calls[1]).toMatchObject({ method: "GET" });
+    expect(calls[1].url).toContain("/Contacts/C7/Deals?fields=Description");
+    expect(creates(calls)).toHaveLength(0);
+    expect(savedOn("hub_quote_requests")).toMatchObject({ zoho_deal_id: "900001", zoho_deal_number: "Booking-0964", crm_sync_error: null });
+  });
+
+  it("creates the Booking on a later try when Zoho has none for this request", async () => {
+    given(quote({ crm_attempts: 2, crm_deal_create_started_at: "2026-12-22T01:00:00Z" }), advisor(), known);
+    const calls = zoho(token(), json({ data: [{ id: "800009", Description: "Conversation: https://hub.test/admin/quotes/999" }] }), ...booking());
+    await syncQuote(1001);
+    expect(creates(calls)).toHaveLength(1);
+    expect(savedOn("hub_quote_requests")).toMatchObject({ zoho_deal_id: "900001" });
+  });
+
+  it("creates nothing while it cannot ask Zoho whether an earlier try made one", async () => {
+    given(quote({ crm_attempts: 2, crm_deal_create_started_at: "2026-12-22T01:00:00Z" }), advisor(), known);
+    const calls = zoho(token(), new Error("connect ETIMEDOUT"));
+    await syncQuote(1001);
+    expect(creates(calls)).toHaveLength(0);
+    expect(savedOn("hub_quote_requests").crm_sync_error).toMatch(/Booking not created.*earlier try.*ETIMEDOUT/);
+  });
+});
+
+describe("the job is never held back by requests that cannot sync (Q6)", () => {
+  const synced = { zoho_deal_id: "900001", zoho_deal_number: "Booking-0964", crm_tagged: true, crm_request_note_added: true };
+
+  it("works on the requests the database says can be worked on, least recently tried first", async () => {
+    const claimed: number[] = [];
+    db.rpc.mockImplementation(async (fn: string, args: Record<string, unknown>) => {
+      if (fn === "hub_quote_sync_queue") return { data: [1007, 1003], error: null };
+      if (fn === "claim_hub_quote_sync") claimed.push(args.p_quote as number);
+      return { data: null, error: null };
+    });
+    zoho();
+    expect(await syncPendingQuotes(25)).toBe(2);
+    expect(db.rpc).toHaveBeenCalledWith("hub_quote_sync_queue", { p_limit: 25 });
+    expect(claimed).toEqual([1007, 1003]);
+  });
+
+  it("counts each stage Zoho refuses, and says which try it was", async () => {
+    given(quote({ ...synced, status: "accepted", stage_push_pending: true }));
+    db.rows.hub_quote_requests = { status: "accepted", stage_push_pending: true, stage_push_attempts: 2 };
+    zoho(token(), json({ data: [{ code: "INVALID_DATA", status: "error", message: "invalid data", details: { api_name: "Stage" } }] }, 400));
+    await syncQuote(1001);
+    expect(db.updates.some((u) => u.table === "hub_quote_requests" && u.values.stage_push_attempts === 3)).toBe(true);
+    expect(savedOn("hub_quote_requests").crm_sync_error).toMatch(/Stage not updated \(try 3 of 30\).*INVALID_DATA/);
+  });
+
+  it("stops sending a stage after 30 refusals and keeps the reason for the team", async () => {
+    given(quote({ ...synced, status: "accepted", stage_push_pending: true, crm_sync_error: "Stage not updated (try 30 of 30): Zoho responded 400: INVALID_DATA invalid data (field Stage)" }));
+    db.rows.hub_quote_requests = { status: "accepted", stage_push_pending: true, stage_push_attempts: 30 };
+    const calls = zoho();
+    await syncQuote(1001);
+    expect(calls.filter((c) => c.method === "PUT")).toHaveLength(0);
+    expect(savedOn("hub_quote_requests").crm_sync_error).toMatch(/Stage not updated.*INVALID_DATA/);
+  });
+
+  const pulled = [
+    { id: 1001, status: "accepted", zoho_deal_id: "900001", zoho_deal_number: "Booking-0964", zoho_deal_name: "Booking-0964 A" },
+    { id: 1002, status: "request", zoho_deal_id: "900002", zoho_deal_number: "Booking-0965", zoho_deal_name: "Booking-0965 B" },
+  ];
+
+  it("marks as checked a Booking Zoho no longer returns, so it does not stay first in line", async () => {
+    db.rpc.mockResolvedValue({ data: 0, error: null });
+    db.rows = { hub_quote_requests: pulled };
+    zoho(token(), json({ data: [{ id: "900001", Stage: "Accepted", Deal_Number: "Booking-0964", Deal_Name: "Booking-0964 A", Amount: null }] }));
+    const out = await pullQuoteStages();
+
+    expect(out).toEqual({ checked: 1, changed: 0 });
+    expect(db.rpc).toHaveBeenCalledWith("hub_quote_mark_crm_missing", { p_quotes: [1002] });
+    // The one Zoho did return starts its count again.
+    expect(db.updates.some((u) => u.table === "hub_quote_requests" && u.values.zoho_missing_checks === 0 && typeof u.values.zoho_checked_at === "string")).toBe(true);
+  });
+
+  it("does the same when Zoho answers with nothing at all", async () => {
+    db.rpc.mockResolvedValue({ data: 0, error: null });
+    db.rows = { hub_quote_requests: pulled };
+    zoho(token(), none());
+    await pullQuoteStages();
+    expect(db.rpc).toHaveBeenCalledWith("hub_quote_mark_crm_missing", { p_quotes: [1001, 1002] });
+  });
+
+  it("marks nothing as missing when Zoho could not be reached", async () => {
+    db.rpc.mockResolvedValue({ data: 0, error: null });
+    db.rows = { hub_quote_requests: pulled };
+    zoho(token(), new Error("connect ETIMEDOUT"));
+    await pullQuoteStages();
+    expect(db.rpc).not.toHaveBeenCalledWith("hub_quote_mark_crm_missing", expect.anything());
+  });
+
+  it("no longer asks Zoho about a Booking marked as gone when its request is opened", async () => {
+    db.rows = { hub_quote_requests: { ...pulled[0], stage_push_pending: false, zoho_checked_at: null, zoho_gone_at: "2026-12-22T01:00:00Z" } };
+    const calls = zoho();
+    await refreshQuoteFromCrm(1001);
+    expect(calls).toHaveLength(0);
   });
 });

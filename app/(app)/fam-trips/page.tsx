@@ -5,9 +5,12 @@ import { Button } from "@/components/ui/button";
 import { requireViewer } from "@/lib/auth";
 import { listFamTrips } from "@/lib/hub/queries";
 import { famTripTiming } from "@/lib/hub/fam";
+import { famApplicationsOpen, famSpotsLabel } from "@/lib/hub/selling";
 import { Page, PageHeader } from "@/components/shell/app-shell";
+import { Tour } from "@/components/shell/tour";
 import { MediaCard } from "@/components/hub/media-card";
 import { Badge, EmptyState } from "@/components/ui/surface";
+import { formatShortDate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "FAM Trips" };
 
@@ -22,7 +25,7 @@ export default async function FamTripsPage() {
         actions={
           <Button asChild size="lg" variant="secondary" className="w-full md:w-auto">
             <Link href="/quotes/new">
-              <MessagesSquare aria-hidden /> Quote your own trip
+              <MessagesSquare aria-hidden /> Quote a trip for a client
             </Link>
           </Button>
         }
@@ -44,9 +47,10 @@ export default async function FamTripsPage() {
                     <Badge className="bg-white text-ink">{famTripTiming(t)}</Badge>
                     <Badge className="bg-white text-ink">{t.nights} nights</Badge>
                     {t.audience === "groups" ? <Badge className="bg-white text-ink">Group trip</Badge> : null}
+                    {famApplicationsOpen(t) ? null : <Badge className="bg-ink text-white">Applications closed</Badge>}
                   </>
                 }
-                meta={t.regions.join(", ")}
+                meta={[t.regions.join(", "), t.advisor_cost, famApplicationsOpen(t) && t.apply_deadline ? `Apply by ${formatShortDate(t.apply_deadline)}` : null, famSpotsLabel(t)].filter(Boolean).join(" · ")}
                 excerpt={t.summary}
                 footer="View trip"
               />
@@ -56,6 +60,7 @@ export default async function FamTripsPage() {
       ) : (
         <EmptyState icon={<PlaneTakeoff aria-hidden />} title="No trips announced yet" body="New FAM trips appear here as soon as TravelXM publishes them." />
       )}
+      <Tour name="hub.fam-trips" />
     </Page>
   );
 }

@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { timingSafeEqual } from "node:crypto";
-import { env } from "@/lib/env";
+import { cronRefused } from "@/lib/cron";
 import { sendDueReports } from "@/lib/reports/run";
 
 export const dynamic = "force-dynamic";
@@ -13,11 +12,8 @@ export const maxDuration = 300;
  * find them already sent and do nothing, or retry one that failed.
  */
 export async function GET(request: NextRequest) {
-  const secret = env.cronSecret;
-  if (!secret) return NextResponse.json({ error: "CRON_SECRET is not set" }, { status: 503 });
-  const given = Buffer.from(request.headers.get("authorization") ?? "");
-  const wanted = Buffer.from(`Bearer ${secret}`);
-  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
+  const refused = cronRefused(request);
+  if (refused) return refused;
 
   try {
     const out = await sendDueReports();

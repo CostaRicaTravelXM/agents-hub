@@ -1,5 +1,7 @@
 # Thanksgiving gift page and the Zoho CRM API
 
+> The gift page was taken down: `/thanksgiving` now opens Home, and `app/thanksgiving/`, `components/thanksgiving/` and `lib/campaigns/` are no longer in the code. What this page says about the gift is history. "Connect Zoho" is still current; the full list of scopes is in `docs/PROFILE.md` and `docs/QUOTES.md`.
+
 What was built, how to connect Zoho, and what to do before the gift email goes out.
 
 ## What exists
@@ -40,15 +42,8 @@ The email is the Hub's normal sign-up email (`supabase/templates/confirmation.ht
 
 ## Connect Zoho
 
-1. In the Zoho API console (api-console.zoho.com) create a **Self Client** used only by the Hub. Do not reuse the n8n credential.
-2. Generate a grant code with exactly these scopes, and no `.ALL` scope:
-
-   ```
-   ZohoCRM.modules.leads.READ,ZohoCRM.modules.leads.CREATE,ZohoCRM.modules.leads.UPDATE,ZohoCRM.modules.contacts.READ,ZohoCRM.modules.contacts.UPDATE,ZohoSearch.securesearch.READ
-   ```
-
-3. Exchange the grant code for a refresh token (the console shows the request; the grant code lasts a few minutes).
-4. Put the values in `.env.local`, and later in the hosting environment:
+1. Follow docs/DEPLOY.md, "Zoho keys". Do not reuse the n8n credential.
+2. Put the values in the hosting environment (Production only):
 
    ```
    ZOHO_CLIENT_ID=
@@ -59,11 +54,11 @@ The email is the Hub's normal sign-up email (`supabase/templates/confirmation.ht
    ```
 
    The two URLs depend on the data centre: `.com` for the US, `.eu`, `.in`, `.com.au` for the others.
-5. Restart the app. From then on:
+3. Redeploy. From then on:
    - an advisor whose email is in Contacts or Leads sees "Is this you?" with masked details and confirms with one tap;
    - a new advisor becomes a Lead with Lead Source `Thanksgiving 2026`;
    - a Hub sign-up that Zoho does not know becomes a Lead with Lead Source `Agents Hub`, written by the Hub itself; one Zoho already knows is only tagged `Agents Hub member`. n8n is no longer called.
-6. Send the claims that were waiting. Signed in as staff, run this in the browser console on the Hub:
+4. Send the claims that were waiting. Signed in as staff, run this in the browser console on the Hub:
 
    ```js
    await (await fetch("/api/admin/campaigns/sync", { method: "POST" })).json()

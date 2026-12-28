@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { ArrowRight, CircleSlash, Info, Luggage } from "lucide-react";
+import { ArrowRight, CircleSlash, ExternalLink, Info, Luggage } from "lucide-react";
 import { Cover } from "@/components/learning/cover";
-import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MEANING, productCountLabel, type Guide, type Priority, type Product } from "@/lib/hub/essentials";
+import { ProductPicture } from "@/components/hub/product-picture";
+import { PRIORITIES, PRIORITY_LABEL, PRIORITY_MEANING, normalizeAmazonImageUrl, normalizeAmazonUrl, productCountLabel, type Guide, type Priority, type Product } from "@/lib/hub/essentials";
 import { cn } from "@/lib/utils";
 
 /** Where each part of the guide sits on the page, for the "In this guide" links. */
@@ -37,6 +38,34 @@ function PriorityMark({ priority }: { priority: Priority }) {
 /** One product inside the story: its name leads the sentence, and why it matters follows. */
 function ProductLine({ product }: { product: Product }) {
   const name = /[.!?]$/.test(product.name) ? product.name : `${product.name}.`;
+  // Checked again here, so nothing but an Amazon address can ever become a link or a picture.
+  const link = normalizeAmazonUrl(product.amazon_url);
+  const picture = normalizeAmazonImageUrl(product.image_url);
+  if (link || picture) {
+    return (
+      <li data-priority={product.priority} className="flex items-start gap-4 text-[17px] leading-[1.6] text-body md:gap-5 md:text-[18px]">
+        {picture ? <ProductPicture src={picture} alt={product.name} className="mt-1" /> : null}
+        <div className="min-w-0 flex-1">
+          <p>
+            <strong className="font-semibold text-ink">{name}</strong> {product.why}
+            <PriorityMark priority={product.priority} />
+          </p>
+          {link ? (
+            <a
+              href={link}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`View on Amazon: ${product.name} (opens in a new tab)`}
+              className="mt-1 inline-flex min-h-11 items-center gap-1.5 font-ui text-[16px] font-semibold text-ink underline decoration-control underline-offset-4 transition-colors duration-120 ease-standard hover:decoration-ink"
+            >
+              View on Amazon
+              <ExternalLink aria-hidden className="size-4 shrink-0 stroke-[1.75]" />
+            </a>
+          ) : null}
+        </div>
+      </li>
+    );
+  }
   return (
     <li data-priority={product.priority} className="text-[17px] leading-[1.6] text-body md:text-[18px]">
       <strong className="font-semibold text-ink">{name}</strong> {product.why}

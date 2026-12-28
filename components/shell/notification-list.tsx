@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { markNotificationsRead, type BellItem } from "@/app/actions/notifications";
 import { NotificationRow } from "@/components/shell/notification-bell";
 import { Button } from "@/components/ui/button";
+import { notify } from "@/components/ui/toast";
+import { keepPage } from "@/lib/keep-page";
 
 /** The full list on /notifications. */
 export function NotificationList({ items: initial, unread: initialUnread }: { items: BellItem[]; unread: number }) {
@@ -14,13 +16,18 @@ export function NotificationList({ items: initial, unread: initialUnread }: { it
   const [pending, startTransition] = useTransition();
 
   const mark = (ids?: number[]) => {
+    const before = { items, unread };
     const now = new Date().toISOString();
     const cleared = ids ? items.filter((i) => !i.read_at && ids.includes(i.id)).length : unread;
     setItems((list) => list.map((i) => (!i.read_at && (!ids || ids.includes(i.id)) ? { ...i, read_at: now } : i)));
     setUnread((n) => Math.max(0, n - cleared));
     startTransition(async () => {
-      await markNotificationsRead(ids);
-      router.refresh();
+      const res = await keepPage(markNotificationsRead)(ids);
+      if (res.ok) return router.refresh();
+      setItems(before.items);
+      setUnread(before.unread);
+      // Opening one goes to its page; only "Mark all as read" waits for this answer.
+      if (!ids) notify.error("They are still marked as not read", { description: res.error });
     });
   };
 

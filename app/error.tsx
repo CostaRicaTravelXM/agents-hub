@@ -5,7 +5,7 @@ import Link from "next/link";
 import { RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
-export default function ErrorPage({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
+export default function ErrorPage({ error, retry, reset }: { error: Error & { digest?: string }; retry?: () => void; reset: () => void }) {
   useEffect(() => {
     console.error(error);
   }, [error]);
@@ -17,7 +17,7 @@ export default function ErrorPage({ error, reset }: { error: Error & { digest?: 
         {error.digest ? ` with reference ${error.digest}` : ""}.
       </p>
       <div className="mt-8 flex flex-wrap gap-3">
-        <Button size="lg" onClick={reset}>
+        <Button size="lg" onClick={retry ?? reset}>
           <RotateCcw aria-hidden /> Try again
         </Button>
         <Button asChild size="lg" variant="secondary">

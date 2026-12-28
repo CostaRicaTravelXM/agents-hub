@@ -51,6 +51,8 @@ interface ImageInfo {
   /** Component count once the colorspace is resolved: 1 (gray) or 3 (rgb). */
   components: 1 | 3 | null;
   isSoftMask: boolean;
+  /** What makes two images with the same bytes different pictures: size, colours and transparency. */
+  traits: string;
 }
 
 const N = (name: string) => PDFName.of(name);
@@ -99,6 +101,10 @@ export async function optimizeSmart(
     const height = numberOf(pdf, dict.get(N('Height')));
     if (!width || !height) continue;
 
+    const mask = pdf.context.lookup(dict.get(N('SMask')));
+    const components = resolveComponents(pdf, dict);
+    const maskId = mask instanceof PDFRawStream ? await sha256(mask.getContents()) : '';
+    const maskSize = mask instanceof PDFRawStream ? `${mask.dict.get(N('Width'))}x${mask.dict.get(N('Height'))}` : '';
     images.push({
       ref,
       stream: obj,
@@ -107,8 +113,9 @@ export async function optimizeSmart(
       height,
       bpc: numberOf(pdf, dict.get(N('BitsPerComponent'))) ?? 8,
       filter: filterName(pdf, dict),
-      components: resolveComponents(pdf, dict),
+      components,
       isSoftMask: softMaskRefs.has(ref.toString()),
+      traits: [width, height, components, maskId, maskSize, dict.get(N('Mask')), dict.get(N('Decode')), softMaskRefs.has(ref.toString())].join('|'),
     });
   }
 
@@ -121,7 +128,7 @@ export async function optimizeSmart(
     onProgress(0.08 + 0.84 * (i / Math.max(1, images.length)), 'Shrinking images');
 
     const original = img.stream.getContents();
-    const key = await sha256(original);
+    const key = `${await sha256(original)}|${img.traits}`;
 
     const cached = encoded.get(key);
     if (cached) {

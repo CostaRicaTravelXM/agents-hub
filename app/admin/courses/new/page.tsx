@@ -14,8 +14,8 @@ export default async function NewCourse() {
     <>
       <AdminHeader
         back={{ href: "/admin/courses", label: "Courses" }}
-        title="Create a course"
-        description="The course starts as a draft. Add modules and lessons, then publish it from the Access tab."
+        title="New course"
+        description="It starts as a draft. Next you add its lessons, then you publish it in Access."
       />
       <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
         <CourseForm categories={categories ?? []} />

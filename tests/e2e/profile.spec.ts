@@ -6,10 +6,12 @@ test("saving the profile updates the whole page without a reload", async ({ page
   await page.goto("/profile");
 
   const stamp = Date.now().toString().slice(-5);
-  const name = `Renamed Person${stamp}`;
+  const lastName = `Person${stamp}`;
+  const name = `Renamed ${lastName}`;
   const agency = `Agency ${stamp}`;
-  await page.getByLabel("Full name").fill(name);
-  await page.getByLabel(/Agency/).first().fill(agency);
+  await page.getByLabel("First name").fill("Renamed");
+  await page.getByLabel("Last name").fill(lastName);
+  await page.getByLabel(/business name/i).first().fill(agency);
   await page.getByLabel("Job title").fill("Owner");
   await page.getByLabel("Country").selectOption("Canada");
   await page.getByLabel("Phone").fill("+1 555 000 1111");
@@ -20,9 +22,10 @@ test("saving the profile updates the whole page without a reload", async ({ page
   await expect(page.locator("#main").getByText(name, { exact: true }).first()).toBeVisible();
   await expect(page.locator("#main").getByText(agency).first()).toBeVisible();
   await expect(page.locator("#main").getByText(/Canada/).first()).toBeVisible();
-  await expect(page.getByRole("complementary").getByText(name)).toBeVisible();
-  await expect(page.getByLabel("Full name")).toHaveValue(name);
-  await expect(page.getByLabel(/Agency/).first()).toHaveValue(agency);
+  await expect(page.getByRole("button", { name: "Account menu" }).first()).toHaveAttribute("title", name);
+  await expect(page.getByLabel("First name")).toHaveValue("Renamed");
+  await expect(page.getByLabel("Last name")).toHaveValue(lastName);
+  await expect(page.getByLabel(/business name/i).first()).toHaveValue(agency);
   await expect(page.getByLabel("Job title")).toHaveValue("Owner");
   await expect(page.getByLabel("Country")).toHaveValue("Canada");
   await expect(page.getByLabel("Phone")).toHaveValue("+1 555 000 1111");
@@ -34,7 +37,7 @@ test("saving the profile updates the whole page without a reload", async ({ page
   await expect(page.getByLabel("Country")).toHaveValue("Canada");
   await page.waitForTimeout(800);
   await expect(page.getByLabel("Country")).toHaveValue("Canada");
-  await expect(page.getByLabel(/Agency/).first()).toHaveValue(agency);
+  await expect(page.getByLabel(/business name/i).first()).toHaveValue(agency);
 
   // A mistake keeps what was typed, so nothing has to be entered again.
   await page.getByLabel("Job title").fill("Typed before the mistake");

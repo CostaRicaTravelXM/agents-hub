@@ -50,6 +50,7 @@ function usePrefersReducedMotion() {
 export function BookReader({ book, startPage }: { book: ReaderBook; startPage: number }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
+  const zoomRef = useRef<HTMLDivElement>(null);
   const leafRef = useRef<HTMLDivElement>(null);
   const reduced = usePrefersReducedMotion();
 
@@ -187,10 +188,11 @@ export function BookReader({ book, startPage }: { book: ReaderBook; startPage: n
   /** Button, keyboard or slider: a full turn with no finger involved. */
   const turn = useCallback(
     (dir: Dir) => {
-      if (animating.current || zoomed) return;
+      if (animating.current) return;
       const l = leafFor(mode, dir, first, book.pageCount);
       if (!l) return;
-      if (reduced) {
+      // The larger text has no leaf to animate: the pages just change.
+      if (reduced || zoomed) {
         commit(dir);
         return;
       }
@@ -279,19 +281,19 @@ export function BookReader({ book, startPage }: { book: ReaderBook; startPage: n
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.closest("[role=dialog]"))) return;
+      // Space presses the button or link that has the focus.
+      if (e.key === " " && t?.closest("button, a")) return;
       switch (e.key) {
         case "ArrowRight":
         case "PageDown":
         case " ":
           e.preventDefault();
-          if (zoomed) goTo(first + 1);
-          else turn(1);
+          turn(1);
           break;
         case "ArrowLeft":
         case "PageUp":
           e.preventDefault();
-          if (zoomed) goTo(first - 1);
-          else turn(-1);
+          turn(-1);
           break;
         case "Home":
           e.preventDefault();
@@ -305,7 +307,12 @@ export function BookReader({ book, startPage }: { book: ReaderBook; startPage: n
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [turn, goTo, first, zoomed, book.pageCount]);
+  }, [turn, goTo, book.pageCount]);
+
+  // With the larger text, a new page starts at its top.
+  useEffect(() => {
+    zoomRef.current?.scrollTo(0, 0);
+  }, [first]);
 
   const toggleFullscreen = async () => {
     if (document.fullscreenElement) await document.exitFullscreen();
@@ -338,7 +345,7 @@ export function BookReader({ book, startPage }: { book: ReaderBook; startPage: n
       />
 
       {zoomed ? (
-        <div className="relative min-h-0 flex-1 overflow-auto px-2 py-3">
+        <div ref={zoomRef} data-zoomed-pages className="relative min-h-0 flex-1 overflow-auto px-2 py-3">
           <div className="mx-auto" style={{ width: Math.round(Math.max(stage.w - 16, box.w * 1.6)) }}>
             {pages.map((p) => (
               <div key={p} className="xm-page mb-3" style={{ aspectRatio: String(book.pageAspect) }}>
@@ -414,8 +421,8 @@ export function BookReader({ book, startPage }: { book: ReaderBook; startPage: n
         pageCount={book.pageCount}
         canPrev={canPrev}
         canNext={canNext}
-        onPrev={() => (zoomed ? goTo(first - 1) : turn(-1))}
-        onNext={() => (zoomed ? goTo(first + 1) : turn(1))}
+        onPrev={() => turn(-1)}
+        onNext={() => turn(1)}
         onGoTo={goTo}
       />
     </div>

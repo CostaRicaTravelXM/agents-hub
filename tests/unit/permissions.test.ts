@@ -55,7 +55,7 @@ describe("what a role is shown", () => {
   });
 
   it("knows which area an Admin address belongs to", () => {
-    expect(moduleForPath("/admin")).toBe("overview");
+    expect(moduleForPath("/admin/overview")).toBe("overview");
     expect(moduleForPath("/admin/books/new")).toBe("books");
     expect(moduleForPath("/admin/fam-trips/123")).toBe("fam_trips");
     expect(moduleForPath("/admin/lessons/123")).toBe("courses");

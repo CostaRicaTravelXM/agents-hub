@@ -6,32 +6,9 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
 import { FaqAnswer, FaqNoteText } from "@/components/hub/faq-answer";
+import { copyText } from "@/lib/clipboard";
 import { answerToPlainText, faqCounts, faqSections, type FaqCategory, type FaqItem } from "@/lib/hub/faqs";
 import { cn } from "@/lib/utils";
-
-async function copyText(text: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    // Older browsers and pages without clipboard permission.
-    const area = document.createElement("textarea");
-    area.value = text;
-    area.setAttribute("readonly", "");
-    area.style.position = "fixed";
-    area.style.opacity = "0";
-    document.body.appendChild(area);
-    area.select();
-    let ok = false;
-    try {
-      ok = document.execCommand("copy");
-    } catch {
-      ok = false;
-    }
-    area.remove();
-    return ok;
-  }
-}
 
 function CopyAnswer({ answer }: { answer: string }) {
   const [copied, setCopied] = useState(false);
@@ -57,10 +34,11 @@ function Question({ faq, open, onToggle }: { faq: FaqItem; open: boolean; onTogg
   const buttonId = `${uid}-q`;
   const panelId = `${uid}-a`;
   return (
-    <li className={cn("rounded-lg border bg-card transition-colors duration-120 ease-standard", open ? "border-ink" : "border-line hover:border-ink")}>
+    <li id={`faq-${faq.id}`} className={cn("scroll-mt-24 rounded-lg border bg-card transition-colors duration-120 ease-standard", open ? "border-ink" : "border-line hover:border-ink")}>
       <h3>
         <button
           type="button"
+          data-tour="faq-question"
           id={buttonId}
           aria-expanded={open}
           aria-controls={panelId}
@@ -86,11 +64,11 @@ function Question({ faq, open, onToggle }: { faq: FaqItem; open: boolean; onTogg
 const chip = "inline-flex min-h-11 items-center rounded-pill border px-4 font-ui text-[16px] font-semibold transition-colors duration-120 ease-standard";
 
 /** The FAQs page: pick a category, type to search, tap a question to read its answer. */
-export function FaqBrowser({ categories, faqs, initialCategory, initialQuery = "" }: { categories: FaqCategory[]; faqs: FaqItem[]; initialCategory?: string; initialQuery?: string }) {
+export function FaqBrowser({ categories, faqs, initialCategory, initialQuery = "", initialOpen }: { categories: FaqCategory[]; faqs: FaqItem[]; initialCategory?: string; initialQuery?: string; /** A question to show already open (a link from elsewhere in the Hub, such as the commission sentence). */ initialOpen?: string }) {
   const tabs = useMemo(() => faqCounts(categories, faqs), [categories, faqs]);
   const [category, setCategory] = useState(() => (initialCategory && tabs.some((t) => t.slug === initialCategory) ? initialCategory : "all"));
   const [query, setQuery] = useState(initialQuery);
-  const [open, setOpen] = useState<Set<string>>(() => new Set());
+  const [open, setOpen] = useState<Set<string>>(() => new Set(initialOpen && faqs.some((f) => f.id === initialOpen) ? [initialOpen] : []));
   const searchId = useId();
 
   const term = query.trim();
@@ -113,7 +91,7 @@ export function FaqBrowser({ categories, faqs, initialCategory, initialQuery = "
 
   return (
     <div>
-      <div className="max-w-2xl">
+      <div data-tour="faq-search" className="max-w-2xl">
         <label htmlFor={searchId} className="block font-ui text-[15px] font-semibold text-ink">
           Search the questions and answers
         </label>
@@ -137,7 +115,7 @@ export function FaqBrowser({ categories, faqs, initialCategory, initialQuery = "
         </div>
       </div>
 
-      <div role="group" aria-label="Category" className="mt-5 flex flex-wrap gap-2">
+      <div role="group" aria-label="Category" data-tour="faq-categories" className="mt-5 flex flex-wrap gap-2">
         {[{ slug: "all", name: "All questions" }, ...tabs].map((t) => {
           const active = t.slug === category;
           return (

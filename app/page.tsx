@@ -191,7 +191,7 @@ export default async function HomePage() {
               Open the Hub on your phone, tablet or computer. Each section is one tap away, and your place is always saved.
             </p>
             <ul className="mt-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {HOME_MODULES.filter((m) => !m.external).map((m) => {
+              {HOME_MODULES.map((m) => {
                 const Icon = m.icon;
                 return (
                   <li key={m.id} className="flex items-start gap-4 rounded-lg bg-card p-5 shadow-card">
@@ -369,7 +369,7 @@ function faqs(length: string | null) {
     { q: "Does it cost anything?", a: "No. The Agents Hub and its masterclasses are free for travel advisors who sell Costa Rica." },
     {
       q: "I am an independent agent, not part of an agency. Can I join?",
-      a: "Yes. When you create your account, tick “I am a solo or independent agent” and leave the agency empty.",
+      a: "Yes. When you create your account, answer the question about a host agency the way that fits you, and write the name you trade under as your business name. You can leave it empty.",
     },
     {
       q: "Do I need to install anything?",

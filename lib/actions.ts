@@ -4,8 +4,8 @@ import { createClient } from "@/lib/supabase/server";
 import { can, getViewer, isAdmin, isStaff } from "@/lib/auth";
 import type { Action, ModuleKey } from "@/lib/permissions";
 
-/** Shared shape of every admin server action's answer. */
-export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string };
+/** Shared shape of every admin server action's answer. `field`: which value was wrong, as a path ("parts.0.title"), when that is known. */
+export type Result<T = undefined> = { ok: true; data?: T } | { ok: false; error: string; field?: string };
 
 export async function staffClient() {
   const viewer = await getViewer();
@@ -26,11 +26,12 @@ export async function adminClient() {
   return { supabase: await createClient(), viewer };
 }
 
-export function fail(e: unknown): { ok: false; error: string } {
+export function fail(e: unknown): { ok: false; error: string; field?: string } {
+  if (e instanceof z.ZodError && e.issues[0]) return { ok: false, error: e.issues[0].message, field: e.issues[0].path.join(".") || undefined };
   // Supabase errors are plain objects with a message, not Error instances.
   const plain = e && typeof e === "object" && "message" in e && typeof e.message === "string" ? e.message : null;
-  const msg = e instanceof z.ZodError ? e.issues[0]?.message : e instanceof Error ? e.message : (plain ?? String(e));
-  if (/duplicate key.*slug/i.test(msg ?? "")) return { ok: false, error: "That URL slug is already used by another item." };
+  const msg = e instanceof Error ? e.message : (plain ?? String(e));
+  if (/duplicate key.*slug/i.test(msg ?? "")) return { ok: false, error: "Another item already uses that web address. Change it a little.", field: "slug" };
   if (/duplicate key.*join_code/i.test(msg ?? "")) return { ok: false, error: "That invite code is already in use." };
   if (/row-level security/i.test(msg ?? "")) return { ok: false, error: "You do not have permission to do that." };
   return { ok: false, error: msg ?? "Something went wrong" };

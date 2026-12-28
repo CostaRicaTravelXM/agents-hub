@@ -5,6 +5,7 @@ import Image from "next/image";
 import { Award, LogOut, UserRound } from "lucide-react";
 import { signOut } from "@/app/actions/auth";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/overlay";
+import { keepPageAndSay } from "@/lib/keep-page";
 import { cn, initials } from "@/lib/utils";
 
 export function Avatar({ name, url, size = 40, className }: { name: string | null; url?: string | null; size?: number; className?: string }) {
@@ -18,14 +19,22 @@ export function Avatar({ name, url, size = 40, className }: { name: string | nul
   );
 }
 
-export function UserMenu({
+/**
+ * The account, top right, from 1024px: a round button showing only the picture
+ * (or the initials), the bell's sibling in size, ring and hover. The name and
+ * email are inside the menu, with Profile, Certificates and Sign out. Below
+ * 1024px the account lives in the bottom tabs instead, and this is not shown.
+ */
+export function AccountMenu({
   name,
   email,
   avatarUrl,
+  className,
 }: {
   name: string | null;
   email: string;
   avatarUrl?: string | null;
+  className?: string;
 }) {
   // Non-modal: a modal menu locks page scroll and sets pointer-events: none on
   // <body>. If a menu item navigates while that lock is held, the next page can
@@ -33,20 +42,30 @@ export function UserMenu({
   return (
     <Menu modal={false}>
       <MenuTrigger
-        className="flex w-full items-center gap-3 rounded-pill p-2 text-left transition-colors duration-120 ease-standard hover:bg-sunken"
         aria-label="Account menu"
+        title={name ?? email}
+        className={cn(
+          "grid size-12 shrink-0 place-items-center rounded-pill border border-line bg-card text-ink shadow-card transition-colors duration-120 ease-standard hover:border-ink data-[state=open]:border-ink",
+          className,
+        )}
       >
         <Avatar name={name} url={avatarUrl} size={40} />
-        <span className="min-w-0 flex-1">
-          <span data-nav-label="user" className="block truncate font-ui text-[15px] font-semibold text-ink" title={name ?? email}>
-            {name ?? email}
-          </span>
-          <span data-nav-label="user" className="block truncate text-[15px] text-muted" title={email}>
-            {email}
-          </span>
-        </span>
       </MenuTrigger>
-      <MenuContent align="start" side="top">
+      <MenuContent align="end" side="bottom" className="w-[min(288px,calc(100vw-24px))]">
+        <div data-account-summary className="flex items-center gap-3 px-3 pt-2 pb-3">
+          <Avatar name={name} url={avatarUrl} size={40} />
+          <div className="min-w-0 flex-1">
+            <p className="truncate font-ui text-[15px] font-semibold text-ink" title={name ?? email}>
+              {name ?? email}
+            </p>
+            {name ? (
+              <p className="truncate text-[15px] text-muted" title={email}>
+                {email}
+              </p>
+            ) : null}
+          </div>
+        </div>
+        <MenuSeparator />
         <MenuItem asChild>
           <Link href="/profile">
             <UserRound aria-hidden /> Profile
@@ -58,7 +77,7 @@ export function UserMenu({
           </Link>
         </MenuItem>
         <MenuSeparator />
-        <MenuItem onSelect={() => void signOut()}>
+        <MenuItem onSelect={() => void keepPageAndSay(signOut)()}>
           <LogOut aria-hidden /> Sign out
         </MenuItem>
       </MenuContent>

@@ -6,12 +6,13 @@ import Link from "next/link";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { GripVertical, Plus } from "lucide-react";
+import { GripVertical } from "lucide-react";
 import { reorder } from "@/app/actions/admin";
-import { Button } from "@/components/ui/button";
-import { Badge, EmptyState, StatusDot } from "@/components/ui/surface";
+import { ListEmpty } from "@/components/admin/list-empty";
+import { Badge, STATUS_TONE, StatusDot } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
 import { mediaUrl } from "@/lib/media";
+import { keepPage } from "@/lib/keep-page";
 import { cn } from "@/lib/utils";
 import { useCan } from "@/components/admin/permissions";
 
@@ -26,37 +27,37 @@ export type HubRow = {
   portrait?: boolean;
 };
 
-const tone = { published: "success", draft: "warning", archived: "muted" } as const;
-
-function Row({ row, handle }: { row: HubRow; handle: React.HTMLAttributes<HTMLButtonElement> }) {
+function Row({ row, handle }: { row: HubRow; /** Null: this role cannot change the order. */ handle: React.HTMLAttributes<HTMLButtonElement> | null }) {
   const cover = mediaUrl(row.imageKey);
   return (
     <div className="flex items-center gap-3 rounded-lg bg-card p-3 shadow-card">
-      <button type="button" aria-label="Drag to reorder" className="grid size-9 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-sunken active:cursor-grabbing" {...handle}>
-        <GripVertical aria-hidden className="size-4 stroke-[2]" />
-      </button>
+      {handle ? (
+        <button type="button" aria-label="Drag to reorder" className="grid size-11 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-sunken active:cursor-grabbing" {...handle}>
+          <GripVertical aria-hidden className="size-5 stroke-[1.75]" />
+        </button>
+      ) : null}
       <Link href={row.href} className="group flex min-w-0 flex-1 items-center gap-3">
         <span className={cn("relative block shrink-0 overflow-hidden rounded-md bg-sunken", row.portrait ? "h-16 w-12" : "h-12 w-[76px]")}>
           {cover ? <Image src={cover} alt="" fill sizes="80px" className="object-cover" /> : null}
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-ui text-[16px] font-semibold text-ink group-hover:text-link">{row.title}</span>
-          {row.subtitle ? <span className="block truncate text-[14px] text-muted">{row.subtitle}</span> : null}
+          {row.subtitle ? <span className="block truncate text-[15px] text-muted">{row.subtitle}</span> : null}
         </span>
       </Link>
       {row.note ? <Badge tone="warning">{row.note}</Badge> : null}
-      <span className="inline-flex shrink-0 items-center gap-2 font-ui text-[13px] font-semibold text-body capitalize">
-        <StatusDot tone={tone[row.status]} /> {row.status}
+      <span className="inline-flex shrink-0 items-center gap-2 font-ui text-[15px] font-semibold text-body capitalize">
+        <StatusDot tone={STATUS_TONE[row.status]} /> {row.status}
       </span>
     </div>
   );
 }
 
-function SortableRow({ row }: { row: HubRow }) {
+function SortableRow({ row, canReorder }: { row: HubRow; canReorder: boolean }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: row.id });
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cn(isDragging && "relative z-10")}>
-      <Row row={row} handle={{ ...attributes, ...listeners }} />
+      <Row row={row} handle={canReorder ? { ...attributes, ...listeners } : null} />
     </li>
   );
 }
@@ -67,6 +68,7 @@ export function HubAdminList({
   rows,
   newHref,
   newLabel,
+  emptyIcon,
   emptyTitle,
   emptyBody,
 }: {
@@ -74,11 +76,11 @@ export function HubAdminList({
   rows: HubRow[];
   newHref: string;
   newLabel: string;
+  emptyIcon: React.ReactNode;
   emptyTitle: string;
   emptyBody: string;
 }) {
-  const canCreate = useCan("create");
-  const canReorder = useCan(["create", "update"]);
+  const canReorder = useCan("update");
   const [items, setItems] = useState(rows);
   const [, start] = useTransition();
   const dndId = useId();
@@ -93,36 +95,22 @@ export function HubAdminList({
     const next = arrayMove(items, from, to);
     setItems(next);
     start(async () => {
-      const r = await reorder(table, next.map((x) => x.id));
-      if (!r.ok) notify.error("Order not saved", { description: r.error });
+      const r = await keepPage(reorder)(table, next.map((x) => x.id));
+      if (r.ok) return;
+      setItems(items);
+      notify.error("Order not saved. The list is back as it was.", { description: r.error });
     });
   };
 
-  if (!items.length) {
-    return (
-      <EmptyState
-        title={emptyTitle}
-        body={emptyBody}
-        action={
-          canCreate ? (
-            <Button asChild>
-              <Link href={newHref}>
-                <Plus aria-hidden /> {newLabel}
-              </Link>
-            </Button>
-          ) : undefined
-        }
-      />
-    );
-  }
+  if (!items.length) return <ListEmpty icon={emptyIcon} title={emptyTitle} body={emptyBody} add={{ href: newHref, label: newLabel }} />;
   return (
     <div className="space-y-3">
-      {canReorder ? <p className="text-[14px] text-muted">Drag the handles to change the order agents see.</p> : null}
+      {canReorder ? <p className="text-[15px] text-muted">Drag the dots on the left to change the order advisors see.</p> : null}
       <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
         <SortableContext items={items.map((r) => r.id)} strategy={verticalListSortingStrategy}>
-          <ul className="space-y-2">
+          <ul data-tour="list" className="space-y-2">
             {items.map((r) => (
-              <SortableRow key={r.id} row={r} />
+              <SortableRow key={r.id} row={r} canReorder={canReorder} />
             ))}
           </ul>
         </SortableContext>

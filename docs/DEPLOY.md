@@ -165,7 +165,7 @@ To change a course's text or quiz later, edit `scripts/masterclasses.mts` and ru
    | `NEXT_PUBLIC_GOOGLE_AUTH` | `true` only if step 4.9 is done, otherwise `false` |
    | `AUTH_RECOVERY_SECRET` | A long random string: `openssl rand -base64 32`. **Secret** |
    | `GOOGLE_DRIVE_API_KEY` | The Drive key, restricted to the Drive API. **Secret**, never `NEXT_PUBLIC_` |
-   | `N8N_AGENTS_WEBHOOK_URL` | The n8n "TravelXM — Agents Hub" webhook. **Production only**: leave it empty in Preview so test sign-ups don't create Zoho leads |
+   | `N8N_AGENTS_WEBHOOK_URL` | The n8n "TravelXM — Agents Hub" webhook. **Production only**. The `ZOHO_*` and `SMTP_*` values too: a preview or local copy does not use them against the real Zoho or mailbox, unless `ZOHO_ALLOW_WRITES=1` or `MAIL_ALLOW_REAL=1` |
    | `R2_ENDPOINT` | `https://2c23fa1b32d3467b7c95b6855bbbf3d0.r2.cloudflarestorage.com` |
    | `R2_REGION` | `auto` |
    | `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` | The R2 token. **Secret** |
@@ -245,18 +245,70 @@ To switch it on in production:
    | `SMTP_SENDER_NAME` | `TravelXM Agents Hub` |
    | `CRON_SECRET` | a long random string (`openssl rand -base64 32`) |
 
-3. **Deploy.** `vercel.json` tells Vercel to call `/api/cron/reports` every hour (Vercel → Settings → Cron Jobs shows it after the deploy). Vercel sends `CRON_SECRET` with each call; anyone else gets a 401. Most calls find nothing to do. The one after 6 pm Costa Rica time on a report's day sends it, and a send that failed is tried again by the next two calls.
+3. **Deploy.** `vercel.json` tells Vercel to call `/api/cron/reports` every hour (Vercel → Settings → Cron Jobs shows it after the deploy). Vercel sends `CRON_SECRET` with each call; anyone else gets a 401. Most calls find nothing to do. The one after 6 pm Costa Rica time on a report's day sends it, and a send that failed is tried again by the next two calls. A report whose day was changed, or that was switched back on, starts from that moment (`active_since`): a period that closed before is not sent.
 4. **Check.** Admin → Reports → open a report → `Send me a test`. Every send, automatic or by hand, is listed under "Sent recently" with its result.
 
-**Excel downloads.** Under the list of agents who completed everything, and under the list of everyone who completed something in the period, the email has a button that downloads that whole list as an Excel file. Admin → Reports → a report has the same two downloads for any period. The buttons in an email need no sign-in, because the people who receive a report often have no Hub account: the link holds a long random key made for that one send. It gives those two lists and nothing else, stops working after 90 days or when the report is deleted, and only a hash of the key is stored. Anyone the email is forwarded to can use the buttons too, the same as they can read the names in the email. It needs `20261217000003_report_downloads.sql` (one new column); until that is pushed, reports go out as before, without the buttons. `NEXT_PUBLIC_APP_URL` must be the public address of the Hub, since the buttons are built from it.
+**The Excel file.** Every report email carries one Excel file. Sheets: "Agents" (everyone who completed a class in the period, most classes first), "Certificates" (each one received in the period), "Completed all 12" (everyone who has, to date), "New agents" when that part is on, and "Everything in Zoho" (every filled field of each agent's Contact or Lead). Agents who completed every class are in yellow. Each agent comes with everything the Hub and Zoho know: phone, address, how they work, host agency, licences. It holds personal data, so send it only to people who should see it. Admin → Reports → a report → Download gives the same file for any period, only when signed in with the Reports permission.
+
+**The first email covers everything.** "Include everything in the next email" is on for every report, old and new, until one email with everything has gone to the whole list (automatic, or "Send now" with "Everything since the Hub opened"). After that each email covers its own period. A test does not count.
+
+**When Zoho does not answer** the email still goes out, with what the Hub knows, and "Sent recently" says so. Send it again by hand later if the details matter.
+
+**Links in older emails.** Emails sent before this change have download buttons that work for 90 days without signing in. They still give the two short lists (name, email, company, country, classes), never the new details. `/api/reports/download` can be removed 90 days after this deploy.
 
 Until step 2 is done the Reports page says email is not connected, and nothing is sent. Zoho Mail has a daily sending cap for the mailbox; a report is one message, whatever the number of recipients.
 
-## Tools (Admin → Tools)
+## Bot check on sign-up (Cloudflare Turnstile)
+
+Bots register with other people's addresses, which sends those people our confirmation email. Both ways of registering by email (`/register`) ask Cloudflare Turnstile first. It stays invisible unless Cloudflare has doubts about the visitor.
+
+1. **Cloudflare → Turnstile → Add widget.** Hostname `hub.travelxm.com`, mode Managed. Copy the site key and the secret key.
+2. **Vercel → Settings → Environment Variables (Production):** `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`, then redeploy. Without both, the check is skipped and sign-up works as before.
+3. **Database.** Apply `20261222000030_unconfirmed_signups.sql` with the rest of the release (`npx supabase db push`). It hides sign-ups that never confirmed their email from Admin → Agents; the **Unconfirmed** button shows them, and an admin can delete one from its page.
+
+
+## Retrying sends to Zoho CRM (advisors)
+
+A sign-up or a completed profile that did not reach Zoho is retried every hour, and Admin → Agents has "Try again" and a "Not in Zoho" filter (docs/PROFILE.md, "When a send to Zoho fails").
+
+1. **Database.** Push `20261222000010_profile_crm_fixes.sql` before or with the deploy. It replaces one function with the same signature and adds three; no table changes, no data rewritten. Until it is pushed, the hourly job and "Try again" answer with an error and nothing else changes.
+2. **Environment.** Nothing new: it uses `CRON_SECRET` (already set for reports) and the `ZOHO_*` values.
+3. **Deploy.** `vercel.json` adds `/api/cron/crm` at minute 20 of every hour. Check it under Vercel → Settings → Cron Jobs. Hourly crons need a Vercel plan that allows them, like the ones already there.
+4. **Check.** Admin → Agents → More filters → "Not in Zoho". The number should go down over the next hours. Open one and read the reason.
+
+On the first runs the job also sends the profiles and sign-ups that gave up before this existed, 10 of each per hour.
+
+## The checks of 26 December
+
+1. **Database.** Before the deploy and after the migrations above, apply `20261226000010_hub_quote_limits.sql` to `20261226000060_quiz_answers.sql`, in order. The version of the app that is live keeps working in between. They add one table for the team only (`hub_quote_closing`) and move the closing reason, note and follow-up date there; no other data is moved or deleted.
+2. **Environment.** Nothing to set in production. `ZOHO_ALLOW_WRITES` and `MAIL_ALLOW_REAL` are only for local and preview copies (`.env.example`).
+
+## The quotes desk's daily email
+
+1. **Database.** Apply `supabase/migrations/20261224000001_hub_quote_desk.sql` (new tables and functions, one trigger, and the list view made again; nothing existing is changed).
+2. **Environment.** Nothing new: it uses `CRON_SECRET`, the `SMTP_*` values and `QUOTE_STAFF_EMAILS` (the mailboxes that receive it; with none set, nothing is sent and Admin says so).
+3. **Deploy.** `vercel.json` adds `/api/cron/quote-digest` every 15 minutes. Vercel's clock is UTC; the job itself works out Costa Rica's day and hour, so there is nothing to adjust. It sends once on working days from 8:00 am Costa Rica time (14:00 UTC), and a call that comes late or twice is safe.
+4. **Settings.** The switch and the hour are in the database, changed in Admin > Quotes > Settings (default: on, 8:00 am). To check after the deploy, press "Send it now to me" there.
+
+## Undo and send later on quotes, and the staff workday
+
+1. **Database.** Apply, in this order and before the deploy: `supabase/migrations/20261225000010_hub_quote_hold.sql` (what the team sends waits 5 minutes) and `20261225000030_hub_staff_workday.sql` (two new tables: saved replies, and each person's choices). Neither rewrites existing data.
+2. **Environment.** Nothing new: the job uses `CRON_SECRET`.
+3. **Deploy.** `vercel.json` adds `/api/cron/quote-hold` every minute, which needs a paid Vercel plan. Without it, what waits leaves only when someone on the team has a quotes page open.
+4. **Check.** Admin opens on My day. Move a test request on the board and press Undo; move it again and see it leave after 5 minutes.
+5. **Afterwards.** The team writes its first saved replies in Admin > Quotes > Saved replies. The page starts empty.
+
+## The Simple and Advanced menu of Admin
+
+1. **Database.** Apply `supabase/migrations/20261225000050_hub_staff_menu.sql` before the deploy: one column with a default on `hub_staff_prefs`, and its two write rules opened to everyone on the team. Without it Admin opens, but nobody’s choices (menu, Board or List, Mine or Everyone) are read or saved.
+2. **Environment.** Nothing new.
+3. **Check.** Admin opens with five lines in the menu. Press Advanced, sign in on a phone with the same account, and the whole menu is there.
+
+## Tools (Admin → Settings and tools)
 
 Two tools that came from the TravelXM Tools Suite (the `PDFOptimizer` repository). No migration.
 
-**PDF Optimizer** is for every signed-in agent (Tools in the main menu, `/tools/pdf-optimizer`) and for admins (Admin → Tools). It needs nothing: it runs in the browser and uploads nothing, and the page says so.
+**PDF Optimizer** is for every signed-in agent (Tools in the main menu, `/tools/pdf-optimizer`) and for admins (Admin → Settings and tools). It needs nothing: it runs in the browser and uploads nothing, and the page says so.
 
 **Email Images** is for admins only.
 
@@ -265,7 +317,7 @@ Email Images uploads to the bucket the Tools Suite already uses, the one behind 
 1. In Vercel, set `EMAIL_R2_BUCKET` (the bucket's name) and `EMAIL_R2_PUBLIC_URL=https://mail-images.travelxm.com`.
 2. The Hub's R2 token only covers `academy-public` and `academy-private` (step 3 above). Either add the email bucket to that token, or set `EMAIL_R2_ACCESS_KEY_ID` and `EMAIL_R2_SECRET_ACCESS_KEY` to the token the Tools Suite uses (and `EMAIL_R2_ENDPOINT` if that bucket is in another Cloudflare account).
 3. In Cloudflare, on the email bucket → Settings → CORS Policy, add `https://hub.travelxm.com` to the allowed origins (methods PUT, GET, HEAD; allowed headers `*`, because the Hub sends `Cache-Control` with each upload).
-4. Check: sign in as an admin, open Admin → Tools → Email Images, upload a small export and open one of the image addresses.
+4. Check: sign in as an admin, open Admin → Settings and tools → Email Images, upload a small export and open one of the image addresses.
 
 Until the variables are set the page says image hosting is not connected. `scripts/setup-storage.mts` does not touch this bucket in production.
 
@@ -282,3 +334,14 @@ One migration, `20261211000002_roles.sql`: the `hub_roles` table, `profiles.hub_
 3. Check: sign in as an admin, open Admin → Roles, create a role and give it to a test account from that person's page.
 
 `is_staff()` now means "admin or the built-in content manager". A custom role gets only what it was given in the Hub, and nothing in the Agent Portal.
+
+## Zoho keys
+
+Two keys, each made in api-console.zoho.com with a **Self Client**:
+
+| Key | Signed in as | Command | Values in Vercel |
+|---|---|---|---|
+| CRM | a CRM administrator: the Hub sees and creates what that person can | `npm run zoho:key` | `ZOHO_CLIENT_ID`, `ZOHO_CLIENT_SECRET`, `ZOHO_REFRESH_TOKEN` |
+| Reservations mailbox, read only | reservations@travelxm.com (an account with its own sign-in) | `npm run zoho:key -- mail` | `ZOHO_MAIL_CLIENT_ID`, `ZOHO_MAIL_CLIENT_SECRET`, `ZOHO_MAIL_REFRESH_TOKEN`, and `QUOTE_REPLY_TO=reservations@travelxm.com` |
+
+The command shows the permissions to paste, asks for the code, checks the key without changing anything in Zoho and prints the values. Run it in a normal terminal, never in a chat. If a Self Client already exists, use it: deleting it or making a new secret stops whatever else uses it. Revoke the old key only after the new one works in production.

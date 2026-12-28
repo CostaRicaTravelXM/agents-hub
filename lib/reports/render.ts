@@ -3,18 +3,15 @@
  * sheet, Be Vietnam Pro), built from tables and inline styles so Outlook, Gmail and
  * Zoho Mail all show it the same. No I/O.
  */
+import { escapeHtml } from "@/lib/hub/email-templates";
 import type { ReportAgent, ReportData, Section } from "@/lib/reports/build";
-import type { Downloads } from "@/lib/reports/excel";
-import { formatDay, periodLabel } from "@/lib/reports/schedule";
+import { formatDay, isEverything, periodLabel } from "@/lib/reports/schedule";
 
 const FONT = "'Be Vietnam Pro',Helvetica,Arial,sans-serif";
 const C = { ink: "#1D1A18", body: "#3D3733", muted: "#6B625C", line: "#EBE9E6", sunken: "#F5F5F3", primary: "#507C13", link: "#2F7031", tint: "#EEF4E4", toucan: "#FFC300" };
 /** Long lists stop here and say how many more there are, so the email stays readable. */
 const MAX = { newGraduates: 60, graduates: 40, agents: 120, newAgents: 40 };
 
-export function escapeHtml(v: string | null | undefined): string {
-  return (v ?? "").replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-}
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const who = (a: { name: string | null; email: string }) => a.name?.trim() || a.email;
 const where = (a: { company: string | null; country: string | null }) => [a.company, a.country].filter(Boolean).join(" · ");
@@ -25,13 +22,14 @@ export type RenderOptions = {
   sections: Section[];
   appUrl: string;
   test?: boolean;
-  /** Where the Excel file of each list is. Without it the email has no download buttons. */
-  downloads?: Downloads;
 };
 
 export function reportSubject(data: ReportData, o: Pick<RenderOptions, "name" | "test">): string {
   return `${o.test ? "[Test] " : ""}${o.name}: ${periodLabel(data.period)}`;
 }
+
+/** "in this period", or "so far" when the report covers everything since the start. */
+const when = (d: ReportData) => (isEverything(d.period) ? "so far" : "in this period");
 
 const pill = (text: string, bg = C.primary, color = "#FFFFFF") =>
   `<span style="display:inline-block;padding:5px 12px;border-radius:999px;background:${bg};color:${color};font-size:13px;line-height:1.2;font-weight:600;white-space:nowrap;">${escapeHtml(text)}</span>`;
@@ -45,21 +43,9 @@ const heading = (title: string, sub?: string) =>
 const empty = (text: string) =>
   `<tr><td style="padding:18px 20px;border-radius:14px;background:${C.sunken};font-family:${FONT};font-size:15px;line-height:1.5;color:${C.muted};">${escapeHtml(text)}</td></tr>`;
 
-const more = (hidden: number, what: string, excel?: string) =>
+const more = (hidden: number, what: string) =>
   hidden > 0
-    ? `<tr><td style="padding:12px 0 0;font-family:${FONT};font-size:14px;line-height:1.5;color:${C.muted};">And ${hidden} more ${escapeHtml(what)}. ${excel ? "The Excel file below has the full list." : "Open Admin for the full list."}</td></tr>`
-    : "";
-
-/** The button under a list that downloads all of it as an Excel file. */
-const excelButton = (url: string | undefined, count: number) =>
-  url && count > 0
-    ? `<tr><td style="padding:20px 0 0;">
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr>
-      <td style="border-radius:999px;border:2px solid ${C.primary};background:#FFFFFF;">
-        <a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 24px;font-family:${FONT};font-size:15px;line-height:1;font-weight:600;color:${C.link};text-decoration:none;border-radius:999px;">Download this list in Excel (${plural(count, "agent")})</a>
-      </td>
-    </tr></table>
-  </td></tr>`
+    ? `<tr><td style="padding:12px 0 0;font-family:${FONT};font-size:14px;line-height:1.5;color:${C.muted};">And ${hidden} more ${escapeHtml(what)}. The attached Excel file has them all.</td></tr>`
     : "";
 
 function kpi(value: number, label: string) {
@@ -73,11 +59,11 @@ function kpi(value: number, label: string) {
   </td>`;
 }
 
-function graduatesSection(d: ReportData, excel?: string) {
+function graduatesSection(d: ReportData) {
   const fresh = d.graduates.filter((a) => a.newGraduate);
   const earlier = d.graduates.filter((a) => !a.newGraduate);
   const all = `all ${d.courseCount} ${d.unit}`;
-  let out = heading(`Completed ${all}`, "Agents who have finished every one. New this period first.");
+  let out = heading(`Completed ${all}`, isEverything(d.period) ? "Agents who have finished every one." : "Agents who have finished every one. New in this period first.");
   if (!d.graduates.length) return out + empty(`No one has completed ${all} yet.`);
 
   if (fresh.length) {
@@ -93,10 +79,10 @@ function graduatesSection(d: ReportData, excel?: string) {
       .join("");
     out += `<tr><td style="padding:20px 22px 8px;border-radius:14px;background:${C.tint};">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-        <tr><td style="padding:0 0 6px;font-family:${FONT};">${pill(`New this period: ${fresh.length}`)}</td></tr>
+        <tr><td style="padding:0 0 6px;font-family:${FONT};">${pill(isEverything(d.period) ? `Completed everything: ${fresh.length}` : `New in this period: ${fresh.length}`, C.toucan, "#000000")}</td></tr>
         ${rows}
       </table>
-    </td></tr>${more(fresh.length - MAX.newGraduates, "new graduates", excel)}`;
+    </td></tr>${more(fresh.length - MAX.newGraduates, "new graduates")}`;
   } else {
     out += empty(`No one new completed ${all} in this period.`);
   }
@@ -112,9 +98,9 @@ function graduatesSection(d: ReportData, excel?: string) {
       )
       .join("");
     out += `<tr><td style="padding:22px 0 4px;font-family:${FONT};font-size:15px;line-height:1.4;font-weight:600;color:${C.ink};">Completed everything before this period (${earlier.length})</td></tr>
-      <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table></td></tr>${more(earlier.length - MAX.graduates, "from earlier periods", excel)}`;
+      <tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table></td></tr>${more(earlier.length - MAX.graduates, "from earlier periods")}`;
   }
-  return out + excelButton(excel, d.graduates.length);
+  return out;
 }
 
 function agentRow(a: ReportAgent, d: ReportData) {
@@ -127,22 +113,21 @@ function agentRow(a: ReportAgent, d: ReportData) {
         <div style="font-size:16px;line-height:1.3;font-weight:700;color:${C.ink};">${escapeHtml(who(a))}</div>
         <div style="font-size:14px;line-height:1.45;color:${C.muted};">${escapeHtml([where(a), a.email].filter(Boolean).join(" · "))}</div>
       </td>
-      <td align="right" style="vertical-align:top;padding-left:12px;font-family:${FONT};">${a.graduate ? pill(`All ${d.courseCount} done`) : pill(`${a.total} of ${d.courseCount}`, C.sunken, C.ink)}</td>
+      <td align="right" style="vertical-align:top;padding-left:12px;font-family:${FONT};">${a.graduate ? pill(`All ${d.courseCount} done`, C.toucan, "#000000") : pill(`${a.total} of ${d.courseCount}`, C.sunken, C.ink)}</td>
     </tr></table>
     ${courses}
   </td></tr>`;
 }
 
-function completionsSection(d: ReportData, excel?: string) {
-  const out = heading("Completions in this period", "Each agent and what they finished, with how far they are overall.");
-  if (!d.agents.length) return out + empty(`No one finished any of the ${d.unit} in this period.`);
+function completionsSection(d: ReportData) {
+  const out = heading(isEverything(d.period) ? "Completions so far" : "Completions in this period", "Each agent and what they finished, with how far they are overall.");
+  if (!d.agents.length) return out + empty(`No one finished any of the ${d.unit} ${when(d)}.`);
   return (
     out +
     `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.line};">${d.agents
       .slice(0, MAX.agents)
       .map((a) => agentRow(a, d))
-      .join("")}</table></td></tr>${more(d.agents.length - MAX.agents, "agents", excel)}` +
-    excelButton(excel, d.agents.length)
+      .join("")}</table></td></tr>${more(d.agents.length - MAX.agents, "agents")}`
   );
 }
 
@@ -155,12 +140,12 @@ function coursesSection(d: ReportData) {
     .map(
       (c) => `<tr>
         <td style="padding:11px 12px 11px 0;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:1.4;color:${C.ink};">${escapeHtml(c.title)}</td>
-        <td align="right" style="padding:11px 0;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:1.4;font-weight:700;color:${c.inPeriod ? C.primary : C.muted};">${c.inPeriod}</td>
+        ${isEverything(d.period) ? "" : `<td align="right" style="padding:11px 0;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:1.4;font-weight:700;color:${c.inPeriod ? C.primary : C.muted};">${c.inPeriod}</td>`}
         <td align="right" style="padding:11px 0 11px 20px;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:1.4;color:${C.body};">${c.total}</td>
       </tr>`,
     )
     .join("");
-  return out + `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${th("Course")}${th("This period", "right")}${th("&nbsp;&nbsp;All time", "right")}</tr>${rows}</table></td></tr>`;
+  return out + `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>${th("Course")}${isEverything(d.period) ? "" : th("This period", "right")}${th("&nbsp;&nbsp;All time", "right")}</tr>${rows}</table></td></tr>`;
 }
 
 function newAgentsSection(d: ReportData) {
@@ -178,15 +163,19 @@ function newAgentsSection(d: ReportData) {
   return out + `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.line};">${rows}</table></td></tr>${more(d.newAgents.length - MAX.newAgents, "new agents")}`;
 }
 
+/** What the attached Excel holds. */
+const attachedNote = (d: ReportData) =>
+  `The Excel file attached to this email has the details of every agent and the ${plural(d.certificates.length, "certificate")} received ${when(d)}. Agents who completed all ${d.courseCount} ${d.unit} are in yellow.`;
+
 export function renderReportHtml(d: ReportData, o: RenderOptions): string {
   const has = (s: Section) => o.sections.includes(s);
   const label = periodLabel(d.period);
   const t = d.totals;
   const kpis = [
-    kpi(t.completions, `${t.completions === 1 ? "completion" : "completions"} this period`),
+    kpi(t.completions, `${t.completions === 1 ? "completion" : "completions"} ${when(d)}`),
     kpi(t.activeAgents, `${t.activeAgents === 1 ? "agent" : "agents"} finished something`),
-    kpi(t.newGraduates, `completed all ${d.courseCount} ${d.unit} this period`),
-    kpi(t.graduates, `have completed all ${d.courseCount} so far`),
+    kpi(t.newGraduates, `completed all ${d.courseCount} ${d.unit} ${when(d)}`),
+    isEverything(d.period) ? kpi(d.certificates.length, `${d.certificates.length === 1 ? "certificate" : "certificates"} received so far`) : kpi(t.graduates, `have completed all ${d.courseCount} so far`),
   ];
   const title = escapeHtml(reportSubject(d, o));
   return `<!doctype html>
@@ -238,8 +227,9 @@ export function renderReportHtml(d: ReportData, o: RenderOptions): string {
                       <tr>${kpis[2]}${kpis[3]}</tr>
                     </table>
                   </td></tr>
-                  ${has("graduates") ? graduatesSection(d, o.downloads?.graduates) : ""}
-                  ${has("completions") ? completionsSection(d, o.downloads?.completions) : ""}
+                  <tr><td style="padding:22px 6px 0;font-family:${FONT};font-size:16px;line-height:1.5;color:${C.body};">${escapeHtml(attachedNote(d))}</td></tr>
+                  ${has("graduates") ? graduatesSection(d) : ""}
+                  ${has("completions") ? completionsSection(d) : ""}
                   ${has("courses") ? coursesSection(d) : ""}
                   ${has("new_agents") ? newAgentsSection(d) : ""}
                   <tr><td style="padding:36px 0 0;">
@@ -280,20 +270,19 @@ export function renderReportText(d: ReportData, o: RenderOptions): string {
     `${periodLabel(d.period)} · ${d.scope} (${plural(d.courseCount, "course")})`,
     "",
     ...(o.note?.trim() ? [o.note.trim(), ""] : []),
-    `${plural(t.completions, "completion")} this period, from ${plural(t.activeAgents, "agent")}.`,
-    `${t.newGraduates} completed ${all} this period; ${t.graduates} so far.`,
+    `${plural(t.completions, "completion")} ${when(d)}, from ${plural(t.activeAgents, "agent")}.`,
+    `${t.newGraduates} completed ${all} ${when(d)}; ${t.graduates} in total.`,
+    attachedNote(d),
   ];
   if (has("graduates")) {
     lines.push("", `COMPLETED ${all.toUpperCase()}`);
     if (!d.graduates.length) lines.push("No one yet.");
     for (const a of d.graduates.slice(0, MAX.newGraduates)) lines.push(`${a.newGraduate ? "* NEW " : "- "}${who(a)}${a.company ? `, ${a.company}` : ""} (${formatDay(a.graduatedAt!)})`);
-    if (o.downloads && d.graduates.length) lines.push(`Full list in Excel: ${o.downloads.graduates}`);
   }
   if (has("completions")) {
-    lines.push("", "COMPLETIONS IN THIS PERIOD");
+    lines.push("", `COMPLETIONS ${when(d).toUpperCase()}`);
     if (!d.agents.length) lines.push("None.");
     for (const a of d.agents.slice(0, MAX.agents)) lines.push(`- ${who(a)}${a.company ? `, ${a.company}` : ""} (${a.total} of ${d.courseCount}): ${a.inPeriod.map((c) => c.title).join("; ")}`);
-    if (o.downloads && d.agents.length) lines.push(`Full list in Excel: ${o.downloads.completions}`);
   }
   if (has("courses")) {
     lines.push("", "TOTALS PER COURSE (this period / all time)");

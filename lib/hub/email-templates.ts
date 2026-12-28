@@ -20,9 +20,29 @@ export type NotificationEmail = {
   /** The request the email is about, shown above the message. */
   quote?: string | null;
   ref?: string | null;
+  /** Facts shown as a small table under the message: label and value pairs. */
+  details?: [string, string][];
+  /** Several things that left together, in the order they were done. They take the place of `body`. */
+  items?: { title: string; body: string | null }[];
 };
 
-export type EmailOptions = { appUrl: string; kind: "quote" | "announcement" | "system"; unsubscribeUrl?: string | null };
+export type EmailOptions = {
+  appUrl: string;
+  kind: "quote" | "announcement" | "system";
+  unsubscribeUrl?: string | null;
+  /** The words of the unsubscribe link, when it is not about announcements (a person in copy on a quote). */
+  unsubscribeLabel?: string | null;
+  /** Why this person gets the email, when the usual line for its kind does not fit. */
+  footer?: string | null;
+  /** The person can answer by pressing Reply. */
+  canReply?: boolean;
+};
+
+/** How many people get an announcement by email, and how: "2,000 by email, in batches of up to 300 a day". `cap`: env.dailyEmailCap. */
+export function emailsInBatches(emails: number, cap: number): string {
+  if (!emails) return "nobody by email";
+  return `${emails.toLocaleString("en-US")} by email${emails > 1 ? `, in batches of up to ${cap.toLocaleString("en-US")} a day` : ""}`;
+}
 
 /** Only Hub paths and https links leave in an email. */
 export function absoluteLink(href: string | null | undefined, appUrl: string): string | null {
@@ -34,11 +54,20 @@ export function absoluteLink(href: string | null | undefined, appUrl: string): s
 export function readPayload(payload: unknown): NotificationEmail {
   const p = (payload && typeof payload === "object" && !Array.isArray(payload) ? payload : {}) as Record<string, unknown>;
   const s = (k: string) => (typeof p[k] === "string" && (p[k] as string).trim() ? (p[k] as string) : null);
-  return { heading: s("heading") ?? "A message from TravelXM", body: s("body"), href: s("href"), cta: s("cta"), quote: s("quote"), ref: s("ref") };
+  const details = (Array.isArray(p.details) ? p.details : [])
+    .filter((d): d is [string, string] => Array.isArray(d) && typeof d[0] === "string" && typeof d[1] === "string" && Boolean(d[0].trim()) && Boolean(d[1].trim()))
+    .slice(0, 20)
+    .map(([label, value]): [string, string] => [label.slice(0, 80), value.slice(0, 4000)]);
+  const items = (Array.isArray(p.items) ? p.items : [])
+    .filter((i): i is { title: string; body?: unknown } => Boolean(i) && typeof i === "object" && typeof i.title === "string" && Boolean(i.title.trim()))
+    .slice(0, 30)
+    .map((i) => ({ title: i.title, body: typeof i.body === "string" && i.body.trim() ? i.body : null }));
+  return { heading: s("heading") ?? "A message from TravelXM", body: s("body"), href: s("href"), cta: s("cta"), quote: s("quote"), ref: s("ref"), ...(details.length ? { details } : {}), ...(items.length ? { items } : {}) };
 }
 
 function footerText(o: EmailOptions) {
-  if (o.kind === "quote") return "You receive this email because of your quote request in the TravelXM Agents Hub. You can answer in the Hub; replies to this email are not read.";
+  if (o.footer) return o.footer;
+  if (o.kind === "quote") return `You receive this email because of your quote request in the TravelXM Agents Hub. ${o.canReply ? "To answer, reply to this email or open the Hub." : "You can answer in the Hub; replies to this email are not read."}`;
   if (o.kind === "announcement") return "You receive this email as a member of the TravelXM Agents Hub.";
   return "Sent by the TravelXM Agents Hub.";
 }
@@ -78,7 +107,28 @@ export function renderNotificationHtml(n: NotificationEmail, o: EmailOptions): s
                     ${about ? `<p style="margin:0 0 10px;font-size:14px;line-height:1.4;font-weight:600;color:${C.muted};">${escapeHtml(about)}</p>` : ""}
                     <h1 style="margin:0;font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-0.02em;color:${C.ink};">${escapeHtml(n.heading)}</h1>
                     ${n.body ? `<p style="margin:16px 0 0;font-size:17px;line-height:1.55;color:${C.body};">${escapeHtml(n.body.trim()).replace(/\r?\n/g, "<br />")}</p>` : ""}
+                    ${(n.items ?? [])
+                      .map(
+                        (i) => `<p style="margin:20px 0 0;font-size:17px;line-height:1.4;font-weight:600;color:${C.ink};">${escapeHtml(i.title)}</p>${i.body ? `<p style="margin:4px 0 0;font-size:17px;line-height:1.55;color:${C.body};">${escapeHtml(i.body.trim()).replace(/\r?\n/g, "<br />")}</p>` : ""}`,
+                      )
+                      .join("")}
                   </td></tr>
+                  ${
+                    n.details?.length
+                      ? `<tr><td style="padding:22px 0 0;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-top:1px solid ${C.line};">
+                      ${n.details
+                        .map(
+                          ([label, value]) => `<tr>
+                        <td width="150" valign="top" style="padding:10px 12px 10px 0;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:15px;line-height:1.45;color:${C.muted};">${escapeHtml(label)}</td>
+                        <td valign="top" style="padding:10px 0;border-bottom:1px solid ${C.line};font-family:${FONT};font-size:16px;line-height:1.45;color:${C.ink};">${escapeHtml(value.trim()).replace(/\r?\n/g, "<br />")}</td>
+                      </tr>`,
+                        )
+                        .join("")}
+                    </table>
+                  </td></tr>`
+                      : ""
+                  }
                   ${
                     link
                       ? `<tr><td style="padding:28px 0 0;">
@@ -93,7 +143,7 @@ export function renderNotificationHtml(n: NotificationEmail, o: EmailOptions): s
                   <tr><td style="padding:28px 0 0;">
                     <p style="margin:0;padding:20px 0 0;border-top:1px solid ${C.line};font-family:${FONT};font-size:14px;line-height:1.55;color:${C.muted};">
                       ${escapeHtml(footerText(o))}
-                      ${o.unsubscribeUrl ? ` <a href="${escapeHtml(o.unsubscribeUrl)}" style="color:${C.link};">Stop these announcement emails</a>.` : ""}
+                      ${o.unsubscribeUrl ? ` <a href="${escapeHtml(o.unsubscribeUrl)}" style="color:${C.link};">${escapeHtml(o.unsubscribeLabel ?? "Stop these announcement emails")}</a>.` : ""}
                     </p>
                   </td></tr>
                 </table>
@@ -120,10 +170,12 @@ export function renderNotificationText(n: NotificationEmail, o: EmailOptions): s
     ...(about ? [about] : []),
     n.heading,
     ...(n.body ? ["", n.body.trim()] : []),
+    ...(n.items ?? []).flatMap((i) => ["", i.title, ...(i.body ? [i.body.trim()] : [])]),
+    ...(n.details?.length ? ["", ...n.details.map(([label, value]) => `${label}: ${value.trim()}`)] : []),
     ...(link ? ["", `${n.cta ?? "Open the Agents Hub"}: ${link}`] : []),
     "",
     footerText(o),
-    ...(o.unsubscribeUrl ? [`Stop these announcement emails: ${o.unsubscribeUrl}`] : []),
+    ...(o.unsubscribeUrl ? [`${o.unsubscribeLabel ?? "Stop these announcement emails"}: ${o.unsubscribeUrl}`] : []),
     "TravelXM, San José, Costa Rica. Pura Vida",
   ].join("\n");
 }

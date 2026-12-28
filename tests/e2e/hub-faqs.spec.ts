@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { adminClient } from "./admin-client";
-import { PASSWORD, signIn } from "./helpers";
+import { deleteFromMore, fromMore, PASSWORD, signIn } from "./helpers";
 
 const AGENT = "agent@travelxm.test";
 const ADMIN = "admin@travelxm.test";
@@ -177,6 +177,18 @@ test.describe("FAQs for advisors", () => {
   });
 });
 
+/** The row called `name` is first or last: its More menu moves it the other way only. */
+async function expectEnds(page: Page, name: string, cannot: "up" | "down") {
+  await page.getByRole("button", { name: `More: ${name}`, exact: true }).click();
+  const move = (way: string) => page.getByRole("menuitem", { name: `Move ${way}` });
+  await expect(move("up")).toBeVisible();
+  for (const way of ["up", "down"]) {
+    if (way === cannot) await expect(move(way)).toBeDisabled();
+    else await expect(move(way)).toBeEnabled();
+  }
+  await page.keyboard.press("Escape");
+}
+
 test.describe("FAQs in Admin", () => {
   test("an admin adds, edits, unpublishes and deletes a question, and the advisor sees each change", async ({ page, browser }) => {
     const stamp = Date.now();
@@ -186,8 +198,7 @@ test.describe("FAQs in Admin", () => {
     try {
       await signIn(advisor, AGENT);
       await signIn(page, ADMIN);
-      await page.goto("/admin");
-      await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "FAQs", exact: true }).click();
+      await page.goto("/admin/faqs");
       await expect(page.getByRole("heading", { level: 1, name: "FAQs" })).toBeVisible();
       await expect(page.getByRole("link", { name: "What commission does TravelXM pay?", exact: true })).toBeVisible();
 
@@ -200,9 +211,9 @@ test.describe("FAQs in Admin", () => {
       // Validation keeps what was typed.
       await page.getByLabel("Question").fill(text);
       await page.getByRole("button", { name: "Create question" }).click();
-      await expect(page.getByRole("alert").filter({ hasText: "Write the answer" })).toBeVisible();
+      await expect(page.getByRole("alert").filter({ hasText: "Fill in “Answer”." })).toBeVisible();
       await expect(page.getByLabel("Question")).toHaveValue(text);
-      await page.getByLabel("Answer").fill("Drones need a permit.\n\n- Register it first\n- <b>Never</b> fly in national parks");
+      await page.getByRole("textbox", { name: "Answer" }).fill("Drones need a permit.\n\n- Register it first\n- <b>Never</b> fly in national parks");
       // The preview shows a list, and HTML stays text.
       const preview = page.getByRole("region", { name: "Preview" });
       await expect(preview.getByRole("listitem")).toHaveCount(2);
@@ -219,7 +230,7 @@ test.describe("FAQs in Admin", () => {
       await expect(panel.locator("b")).toHaveCount(0);
 
       // Edit: the advisor gets the new wording.
-      await page.getByLabel("Answer").fill("Drones are not allowed in national parks.");
+      await page.getByRole("textbox", { name: "Answer" }).fill("Drones are not allowed in national parks.");
       await page.getByRole("button", { name: "Save question" }).click();
       await expect(page.getByText("Question saved")).toBeVisible();
       await advisor.goto("/faqs");
@@ -230,7 +241,7 @@ test.describe("FAQs in Admin", () => {
       // The same question twice in one category is refused in plain words.
       await page.goto("/admin/faqs/new?category=packing");
       await page.getByLabel("Question").fill(text);
-      await page.getByLabel("Answer").fill("Again.");
+      await page.getByRole("textbox", { name: "Answer" }).fill("Again.");
       await page.getByRole("button", { name: "Create question" }).click();
       await expect(page.getByRole("alert").filter({ hasText: "That question is already in this category." })).toBeVisible();
 
@@ -242,7 +253,7 @@ test.describe("FAQs in Admin", () => {
       await expect(page.getByRole("listitem").filter({ hasText: text })).toHaveCount(1);
       await expect(page.getByText("1 question", { exact: true })).toBeVisible();
       await expect(page.getByText("Clear the search to change the order.")).toBeVisible();
-      await page.getByRole("button", { name: `Unpublish: ${text}` }).click();
+      await fromMore(page, "Unpublish", text);
       await expect(page.getByRole("button", { name: `Publish: ${text}` })).toBeVisible();
       await advisor.goto("/faqs");
       await expect(question(advisor, "Do clients need rain gear?")).toBeVisible();
@@ -250,8 +261,8 @@ test.describe("FAQs in Admin", () => {
 
       // Delete from its page.
       await page.getByRole("link", { name: text, exact: true }).click();
-      await page.getByRole("button", { name: "Delete" }).click();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await expect(page).toHaveURL(/\/admin\/faqs\/[0-9a-f-]{36}$/);
+      await deleteFromMore(page, "Delete this question");
       await expect(page).toHaveURL(/\/admin\/faqs$/);
       expect((await db.from("hub_faqs").select("id").eq("question", text)).data).toEqual([]);
     } finally {
@@ -269,7 +280,7 @@ test.describe("FAQs in Admin", () => {
       await signIn(advisor, AGENT);
       await signIn(page, ADMIN);
       await page.goto("/admin/faqs");
-      await page.locator("main").getByRole("link", { name: "Categories", exact: true }).click();
+      await fromMore(page, "Categories");
       await expect(page.getByRole("heading", { level: 1, name: "FAQ categories" })).toBeVisible();
       await page.getByRole("button", { name: "New category" }).click();
       const sheet = page.getByRole("dialog", { name: "New category" });
@@ -280,7 +291,7 @@ test.describe("FAQs in Admin", () => {
       await expect(row).toBeVisible();
       await expect(row.getByText("0 questions")).toBeVisible();
       // New categories go last.
-      await expect(row.getByRole("button", { name: `Move down: ${name}` })).toBeDisabled();
+      await expectEnds(page, name, "down");
 
       const { data: cat } = await db.from("hub_faq_categories").select("id, slug").eq("name", name).single();
       expect(cat!.slug).toBe(`e2e-visas-${stamp}`);
@@ -304,11 +315,11 @@ test.describe("FAQs in Admin", () => {
       const rows = page.locator("main ul > li");
       await expect(rows).toHaveCount(2);
       await expect(rows.nth(0)).toContainText(first);
-      await expect(page.getByRole("button", { name: `Move up: ${first}` })).toBeDisabled();
-      await expect(page.getByRole("button", { name: `Move down: ${second}` })).toBeDisabled();
-      await page.getByRole("button", { name: `Move down: ${first}` }).click();
+      await expectEnds(page, first, "up");
+      await expectEnds(page, second, "down");
+      await fromMore(page, "Move down", first);
       await expect(rows.nth(0)).toContainText(second);
-      await expect(page.getByRole("button", { name: `Move up: ${second}` })).toBeDisabled();
+      await expectEnds(page, second, "up");
 
       await advisor.goto(`/faqs?category=${cat!.slug}`);
       await expect(advisor.getByRole("group", { name: "Category" }).getByRole("button", { name })).toHaveAttribute("aria-pressed", "true");
@@ -321,8 +332,7 @@ test.describe("FAQs in Admin", () => {
       // A category with questions cannot be deleted; an empty one can.
       await page.goto("/admin/faqs/categories");
       await expect(row.getByText("2 questions")).toBeVisible();
-      await row.getByRole("button", { name: `Delete: ${name}` }).click();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await deleteFromMore(page, "Delete this category", name);
       await expect(page.getByText(/still has 2 questions/).first()).toBeVisible();
       expect((await db.from("hub_faq_categories").select("id").eq("id", cat!.id)).data).toHaveLength(1);
 
@@ -336,10 +346,8 @@ test.describe("FAQs in Admin", () => {
       await expect(page.getByText("Category saved")).toBeVisible();
       expect((await db.from("hub_faq_categories").select("slug, name").eq("id", cat!.id).single()).data).toEqual({ slug: cat!.slug, name: `${name} renamed` });
 
-      const renamed = page.getByRole("listitem").filter({ hasText: `${name} renamed` });
-      await renamed.getByRole("button", { name: `Delete: ${name} renamed` }).click();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
-      await expect(page.getByText("Category deleted")).toBeVisible();
+      await deleteFromMore(page, "Delete this category", `${name} renamed`);
+      await expect(page.getByText("Deleted", { exact: true })).toBeVisible();
       expect((await db.from("hub_faq_categories").select("id").eq("id", cat!.id)).data).toEqual([]);
     } finally {
       const { data: left } = await db.from("hub_faq_categories").select("id").like("name", `E2E Visas ${stamp}%`);
@@ -368,8 +376,7 @@ test.describe("FAQs in Admin", () => {
       await expect(page.getByText("Showing 26–27 of 27 questions")).toBeVisible();
       await expect(page.locator("main ul > li")).toHaveCount(2);
       // The last one on the last page is the end of its category.
-      await expect(page.getByRole("button", { name: /Move down: E2E paging question 27/ })).toBeDisabled();
-      await expect(page.getByRole("button", { name: /Move up: E2E paging question 27/ })).toBeEnabled();
+      await expectEnds(page, `E2E paging question 27 ${stamp}?`, "down");
     } finally {
       await db.from("hub_faqs").delete().eq("category_id", cat!.id);
       await db.from("hub_faq_categories").delete().eq("id", cat!.id);

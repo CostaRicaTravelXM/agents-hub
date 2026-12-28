@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "@/lib/env";
+import { zohoTokens } from "@/lib/zoho/token";
 import type { ZohoModule, ZohoNoteModule, ZohoRecord } from "@/lib/zoho/fields";
 
 /**
@@ -17,56 +18,21 @@ export type ZohoResult<T> = { ok: true; data: T } | ZohoFailure;
 const TIMEOUT_MS = 8_000;
 const API = "/crm/v7";
 
-let cached: { token: string; expiresAt: number; key: string } | null = null;
-let refreshing: Promise<ZohoResult<string>> | null = null;
-
 export function zohoConfigured() {
   return Boolean(env.zoho);
 }
 
 /** Only for tests: forget the access token. */
 export function resetZohoToken() {
-  cached = null;
-  refreshing = null;
+  tokens.reset();
 }
 
 function fail(reason: ZohoFailure["reason"], message: string): ZohoFailure {
   return { ok: false, reason, message };
 }
 
-async function accessToken(force = false): Promise<ZohoResult<string>> {
-  const cfg = env.zoho;
-  if (!cfg) return fail("not_configured", "Zoho is not connected");
-  if (!force && cached && cached.key === cfg.refreshToken && cached.expiresAt > Date.now() + 60_000) {
-    return { ok: true, data: cached.token };
-  }
-  // One refresh at a time: Zoho limits how many tokens a client may request per minute.
-  refreshing ??= (async (): Promise<ZohoResult<string>> => {
-    try {
-      const res = await fetch(`${cfg.accountsUrl}/oauth/v2/token`, {
-        method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
-        body: new URLSearchParams({
-          grant_type: "refresh_token",
-          client_id: cfg.clientId,
-          client_secret: cfg.clientSecret,
-          refresh_token: cfg.refreshToken,
-        }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
-        cache: "no-store",
-      });
-      const body = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number; error?: string } | null;
-      if (!res.ok || !body?.access_token) return fail("auth", `Zoho refused the refresh token (${body?.error ?? res.status})`);
-      cached = { token: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000, key: cfg.refreshToken };
-      return { ok: true, data: body.access_token };
-    } catch (e) {
-      return fail("network", e instanceof Error ? e.message : String(e));
-    } finally {
-      refreshing = null;
-    }
-  })();
-  return refreshing;
-}
+const tokens = zohoTokens(() => env.zoho, TIMEOUT_MS);
+const accessToken = tokens.get;
 
 async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unknown, retry = true): Promise<ZohoResult<T | null>> {
   const cfg = env.zoho;
@@ -81,14 +47,15 @@ async function call<T>(method: "GET" | "POST" | "PUT", path: string, body?: unkn
       signal: AbortSignal.timeout(TIMEOUT_MS),
       cache: "no-store",
     });
-    if (res.status === 401 && retry) {
+    // A search with no match answers 204 with no body.
+    if (res.status === 204) return { ok: true, data: null };
+    const json = (await res.json().catch(() => null)) as T | null;
+    // Only an old token is worth a new one: a missing permission answers 401 too, and Zoho limits new tokens per minute.
+    if (res.status === 401 && retry && (json as { code?: string } | null)?.code === "INVALID_TOKEN") {
       const fresh = await accessToken(true);
       if (!fresh.ok) return fresh;
       return call<T>(method, path, body, false);
     }
-    // A search with no match answers 204 with no body.
-    if (res.status === 204) return { ok: true, data: null };
-    const json = (await res.json().catch(() => null)) as T | null;
     if (!res.ok) return { ...fail("http", `Zoho responded ${res.status}: ${describe(json)}`), body: json };
     return { ok: true, data: json };
   } catch (e) {
@@ -159,6 +126,25 @@ export async function findRecordByEmail(module: ZohoModule, email: string, field
   const row = res.data?.data?.[0];
   if (!row || typeof row.id !== "string") return { ok: true, data: null };
   return { ok: true, data: { module, id: row.id, record: row } };
+}
+
+/** The most values Zoho takes in one "in" search. */
+const EMAILS_PER_SEARCH = 100;
+
+/**
+ * The whole records of these addresses in one module: no `fields`, so Zoho sends every field.
+ * shortcut: one page of 200 per 100 addresses, enough while Email stays unique in this CRM.
+ */
+export async function findRecordsByEmails(module: ZohoModule, emails: string[]): Promise<ZohoResult<{ email: string; id: string; record: ZohoRecord }[]>> {
+  const out: { email: string; id: string; record: ZohoRecord }[] = [];
+  const wanted = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  for (let i = 0; i < wanted.length; i += EMAILS_PER_SEARCH) {
+    const list = wanted.slice(i, i + EMAILS_PER_SEARCH).map(criteriaValue).join(",");
+    const res = await call<{ data?: Record<string, unknown>[] }>("GET", `/${module}/search?criteria=${encodeURIComponent(`(Email:in:${list})`)}&per_page=200`);
+    if (!res.ok) return res;
+    for (const row of res.data?.data ?? []) if (typeof row.id === "string" && text(row.Email)) out.push({ email: text(row.Email).toLowerCase(), id: row.id, record: row });
+  }
+  return { ok: true, data: out };
 }
 
 /** Contacts first (they are customers already), then Leads. */
@@ -264,16 +250,22 @@ function criteriaValue(v: string) {
 
 export type FoundAccount = { id: string; name: string };
 
-/** Account names matching one field value, for the agency list. Follows Zoho's pages up to `max` records. */
-export async function listAccounts(field: string, value: string, max = 1000): Promise<ZohoResult<FoundAccount[]>> {
+/**
+ * Account names matching one field value, for the agency list. Follows Zoho's pages up to `max` records.
+ * `except` leaves out the Accounts holding one value in another field (read with each row, since an
+ * empty field must stay in the list and Zoho's "not equal" search is not relied on for that).
+ */
+export async function listAccounts(field: string, value: string, max = 1000, except?: { field: string; value: string }): Promise<ZohoResult<FoundAccount[]>> {
   const out: FoundAccount[] = [];
+  const fields = except ? `id,Account_Name,${except.field}` : "id,Account_Name";
   for (let page = 1; out.length < max; page++) {
     const res = await call<{ data?: Record<string, unknown>[]; info?: { more_records?: boolean } }>(
       "GET",
-      `/Accounts/search?criteria=${encodeURIComponent(`(${field}:equals:${criteriaValue(value)})`)}&fields=id,Account_Name&per_page=200&page=${page}`,
+      `/Accounts/search?criteria=${encodeURIComponent(`(${field}:equals:${criteriaValue(value)})`)}&fields=${fields}&per_page=200&page=${page}`,
     );
     if (!res.ok) return res;
     for (const row of res.data?.data ?? []) {
+      if (except && text(row[except.field]).toLowerCase() === except.value.toLowerCase()) continue;
       if (typeof row.id === "string" && text(row.Account_Name)) out.push({ id: row.id, name: text(row.Account_Name) });
     }
     if (!res.data?.info?.more_records) break;
@@ -281,16 +273,28 @@ export async function listAccounts(field: string, value: string, max = 1000): Pr
   return { ok: true, data: out };
 }
 
-/** The Account with exactly this name (Zoho compares without case), or null. */
-export async function findAccountByName(name: string): Promise<ZohoResult<FoundAccount | null>> {
+/**
+ * The Account with exactly this name (Zoho compares without case), or null.
+ * `only` narrows it to Accounts holding one value in another field, e.g. host agencies.
+ */
+export async function findAccountByName(name: string, only?: { field: string; value: string }): Promise<ZohoResult<FoundAccount | null>> {
+  const byName = `(Account_Name:equals:${criteriaValue(name.trim())})`;
+  const criteria = only ? `(${byName}and(${only.field}:equals:${criteriaValue(only.value)}))` : byName;
   const res = await call<{ data?: Record<string, unknown>[] }>(
     "GET",
-    `/Accounts/search?criteria=${encodeURIComponent(`(Account_Name:equals:${criteriaValue(name.trim())})`)}&fields=id,Account_Name&per_page=1`,
+    `/Accounts/search?criteria=${encodeURIComponent(criteria)}&fields=id,Account_Name&per_page=1`,
   );
   if (!res.ok) return res;
   const row = res.data?.data?.[0];
   if (!row || typeof row.id !== "string") return { ok: true, data: null };
   return { ok: true, data: { id: row.id, name: text(row.Account_Name) } };
+}
+
+/** A few fields of one Account, by id. Null when Zoho no longer has it. */
+export async function getAccountFields(id: string, fields: readonly string[]): Promise<ZohoResult<ZohoRecord | null>> {
+  const res = await call<{ data?: Record<string, unknown>[] }>("GET", `/Accounts/${encodeURIComponent(id)}?fields=${fields.join(",")}`);
+  if (!res.ok) return res;
+  return { ok: true, data: res.data?.data?.[0] ?? null };
 }
 
 /** Creates an Account, or returns the one Zoho already has under that name. No workflow runs. */
@@ -369,5 +373,20 @@ export async function getDeals(ids: string[]): Promise<ZohoResult<DealState[]>> 
     data: (res.data?.data ?? [])
       .filter((row) => typeof row.id === "string")
       .map((row) => ({ id: row.id as string, stage: text(row.Stage), number: text(row.Deal_Number), name: text(row.Deal_Name), amount: typeof row.Amount === "number" ? row.Amount : null })),
+  };
+}
+
+/**
+ * The Bookings of one Contact, with their descriptions: how the Hub recognises
+ * a Booking an earlier try created but could not write down (the description
+ * carries the request's Hub link). Read through the Contact, not by search:
+ * Zoho's search index lags behind a record that was just created.
+ */
+export async function listContactDeals(contactId: string): Promise<ZohoResult<{ id: string; description: string }[]>> {
+  const res = await call<{ data?: Record<string, unknown>[] }>("GET", `/Contacts/${encodeURIComponent(contactId)}/Deals?fields=Description&per_page=200`);
+  if (!res.ok) return res;
+  return {
+    ok: true,
+    data: (res.data?.data ?? []).filter((row) => typeof row.id === "string").map((row) => ({ id: row.id as string, description: text(row.Description) })),
   };
 }

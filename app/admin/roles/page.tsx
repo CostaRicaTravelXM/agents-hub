@@ -6,6 +6,7 @@ import { createServiceClient } from "@/lib/supabase/server";
 import { listRoles } from "@/lib/roles";
 import { summarizePermissions } from "@/lib/permissions";
 import { AdminHeader, Table, Td, Th } from "@/components/admin/ui";
+import { Tour } from "@/components/shell/tour";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/surface";
 import { formatNumber } from "@/lib/utils";
@@ -36,7 +37,7 @@ export default async function RolesPage() {
     <>
       <AdminHeader
         title="Roles"
-        description="What each kind of account can do in Admin. Create a role, choose what it can view, create, edit and delete, then give it to people from the Team page."
+        description="What each person in the team can see and change."
         actions={
           <Button asChild>
             <Link href="/admin/roles/new">
@@ -65,7 +66,7 @@ export default async function RolesPage() {
                     Built-in
                   </Badge>
                 ) : null}
-                {r.description ? <p className="mt-0.5 max-w-md text-[13px] text-muted">{r.description}</p> : null}
+                {r.description ? <p className="mt-0.5 max-w-md text-[15px] text-muted">{r.description}</p> : null}
               </Td>
               <Td className="max-w-md">{r.systemKey === "admin" || r.systemKey === "agent" ? SUMMARY[r.systemKey] : summarizePermissions(r.permissions)}</Td>
               <Td className="text-right whitespace-nowrap">{formatNumber(people(r))}</Td>
@@ -80,6 +81,7 @@ export default async function RolesPage() {
         </Link>{" "}
         page, or open their page from Agents and change their role there.
       </p>
+      <Tour name="admin.roles" />
     </>
   );
 }

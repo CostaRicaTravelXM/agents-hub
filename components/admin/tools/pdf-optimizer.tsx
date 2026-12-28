@@ -105,7 +105,7 @@ export function PdfOptimizer() {
       ) : null}
 
       {/* Always in view, with or without files: people ask this before they trust a tool with a client's itinerary. */}
-      <section aria-labelledby={privacyId} className="mt-6 flex items-start gap-3 rounded-lg bg-sunken px-5 py-4">
+      <section aria-labelledby={privacyId} data-tour="tool-note" className="mt-6 flex items-start gap-3 rounded-lg bg-sunken px-5 py-4">
         <LockKeyhole aria-hidden className="mt-0.5 size-6 shrink-0 stroke-[1.75] text-ink" />
         <div>
           <h2 id={privacyId} className="text-[16px] font-semibold text-ink">

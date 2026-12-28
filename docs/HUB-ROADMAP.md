@@ -20,6 +20,8 @@ Today an advisor emails Bruce, is asked to fill a Zoho form, and staff are suppo
 
 ## Phase 0: Thanksgiving, ready for the Nov 17 send
 
+> The gift page was taken down later: the `thanksgiving` and `campaigns` files named in this plan are no longer in the code.
+
 Feedback from the meeting on the gift page:
 
 - **Make the Hub note on the last screen more prominent.** Today it is small text under the download button. Turn it into a clear second block, "Your Agents Hub is ready", with the button. File: `components/thanksgiving/claim-sheet.tsx` (`HubNote`). Built 2026-11-16.
@@ -114,6 +116,27 @@ The core of the meeting: replace "email Bruce, then someone types it into the CR
 
 - Second scenario from the meeting: in admin, pick or invite the advisor (1.3), paste what they wrote in their email, save. The advisor gets the link to it.
 - The Agents Portal has its own `quote_requests`. The Hub request is the simple entry; no merge now. Revisit in Phase 3.
+
+## Phase B: from learning to selling (built locally, Dec 2026)
+
+Migration `20261224000020_hub_selling.sql`; rules in `lib/hub/selling.ts`, `lib/hub/commission.ts`, `lib/hub/home.ts`; tests in `tests/unit/hub-selling.test.ts`, `supabase/tests/hub_selling.test.sql`, `tests/e2e/hub-selling.spec.ts`.
+
+- **Home leads with selling.** The standard order is: greeting, "Need a quote for a client?", "Your quotes", the learning card, the module tiles, FAM trips, offers. An order the team saved in Admin > Home still wins, and "Back to the standard layout" gives this one. An advisor who finished every course gets a "You have finished every masterclass" card in place of the learning card, with a link to their certificates and to the current offers (or to a quote when there are none).
+- **The commission sentence.** One sentence on Home (in the quote card), on every offer and on the quote form, linking to the commission FAQ, which opens already unfolded (`/faqs?open=<id>`). It is written from the published FAQ: a percentage shows only when that FAQ states one, and with no published commission FAQ the sentence is not shown at all. To change it, staff edit that FAQ.
+- **Offers carry the pitch.** Optional on an offer: nights, places, who it suits, what is included, what is not. The offer page shows them in "At a glance" only when filled in. "Request a quote for this" starts the request with the nights and places.
+- **A next step after a masterclass.** See docs/QUOTES.md, "Where a request starts".
+- **FAM trips.** Optional on a trip: cost to the advisor, who can apply (in words), the last day to apply (Costa Rica time), spots and "spots left" as the team types it (the Hub does not count). After the last day the card and page say "Applications closed" and the form is no longer offered; the trip stays listed until it starts. Each time an advisor opens a trip's interest form the Hub records who, which trip and the day (`hub_fam_interest_opens`, one line per advisor, trip and day; the team's own visits are not recorded). The trip's Admin page shows the count and the list. The form is Zoho's, so this is who looked, not who sent it.
+- "Quote your own trip" is now "Quote a trip for a client".
+
+## A shorter Admin (built locally, Dec 2026)
+
+Migration `20261225000050_hub_staff_menu.sql`; the menu in `components/admin/admin-menu.ts`, the editor in `components/admin/editor.tsx`; tests in `tests/unit/admin-menu.test.ts`, `supabase/tests/hub_staff_workday.test.sql`, `tests/e2e/hub-admin-simple.spec.ts`. How it looks: DESIGN.md, "Admin menu", "Admin Editors" and "Empty Lists".
+
+- **Simple and Advanced.** Everyone starts with the Simple menu: My day, Quotes, Agents, Notifications and Home, as far as their role opens them. **Advanced**, at the end of the menu, adds the rest. The choice is kept on the account (`hub_staff_prefs.menu`), so it is the same on every device.
+- **Who sees what in Simple** follows the role's permissions, never its name. A role that does not hold everything also keeps the areas it writes in, so a content manager's editors are in Simple. A role with none of the everyday areas sees all of its own, and no switch.
+- **It is only tidiness.** Permissions decide what opens, as before. A direct link and the search box open every area the role can, and an Advanced page that is open shows in the menu.
+- **One editor** for offers, FAM trips, books, FAQs, Travel Essentials, courses, lessons with their quiz, reports, groups, roles and Home: what is needed first, "More options" closed, one Save at the bottom, and a question before leaving with something not saved.
+- **Deleting** is in the **More** menu of each page or row, and always asks.
 
 ## Phase 3: one profile, synced with the CRM, about two to three weeks
 

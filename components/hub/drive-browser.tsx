@@ -141,7 +141,7 @@ export function DriveBrowser({ items, basePath, folderPath }: { items: DriveItem
   return (
     <div>
       {items.length > 6 ? (
-        <label className="relative mb-6 block md:max-w-md">
+        <label data-tour="marketing-search" className="relative mb-6 block md:max-w-md">
           <span className="sr-only">Search this folder</span>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 stroke-[1.75] text-muted" />
           <input
@@ -175,7 +175,7 @@ export function DriveBrowser({ items, basePath, folderPath }: { items: DriveItem
       ) : null}
 
       {folders.length ? (
-        <ul className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-4">
+        <ul data-tour="marketing-folders" className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-4 xl:grid-cols-4">
           {folders.map((f) => (
             <li key={f.id}>
               <Link
@@ -193,7 +193,7 @@ export function DriveBrowser({ items, basePath, folderPath }: { items: DriveItem
       ) : null}
 
       {files.length ? (
-        <ul className={`grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-3 md:gap-x-4 xl:grid-cols-4 ${folders.length ? "mt-8 md:mt-10" : ""}`}>
+        <ul data-tour="marketing-files" className={`grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-3 md:gap-x-4 xl:grid-cols-4 ${folders.length ? "mt-8 md:mt-10" : ""}`}>
           {files.slice(0, visible).map((f) => (
             <li key={f.id}>
               <button type="button" onClick={() => setSelected(f)} className="group flex w-full flex-col rounded-lg text-left">

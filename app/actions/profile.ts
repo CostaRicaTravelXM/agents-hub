@@ -5,15 +5,18 @@ import { refresh, revalidatePath } from "next/cache";
 import { z } from "zod";
 import { after } from "next/server";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
-import { AGENCY_MODELS, ANSWER_KEYS, OTHER, PARTNER_TYPES, cleanAnswers, missingAnswers, normalizeUrl, type ProfileAnswers } from "@/lib/hub/profile-requirements";
-import { emailConfirmed, findCrmProfile, listHostAgencies, syncProfileToCrm } from "@/lib/hub/profile-sync";
-import { zohoConfigured } from "@/lib/zoho/client";
-import { getViewer } from "@/lib/auth";
+import { AGENCY_MODELS, ANSWER_KEYS, HOST_AGENCY_TYPE, OTHER, PARTNER_TYPES, cleanAnswers, missingForSubmission, normalizeUrl, phoneError } from "@/lib/hub/profile-requirements";
+import { listHostAgencies, lookupCrmProfile, pushProfileEdit, syncProfileToCrm } from "@/lib/hub/profile-sync";
+import { getViewer, type Viewer } from "@/lib/auth";
+import { cleanHostAgency } from "@/lib/hub/intake";
+import { getHostAgency } from "@/lib/hub/intake-server";
 import { safeNext } from "@/lib/utils";
 import type { FormState } from "@/app/actions/auth";
 
 const schema = z.object({
-  full_name: z.string().trim().min(2, "Enter your full name").max(120),
+  // Asked apart, like at sign-up: a full name typed as one word left the account without a last name.
+  first_name: z.string().trim().min(1, "Enter your first name").max(60),
+  last_name: z.string().trim().min(1, "Enter your last name").max(60),
   company: z.string().trim().max(160).optional().transform((v) => v || null),
   is_independent: z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean()),
   job_title: z.string().trim().max(120).optional().transform((v) => v || null),
@@ -22,9 +25,14 @@ const schema = z.object({
     .string()
     .trim()
     .max(40)
-    .regex(/^[+()\d\s.-]*$/, "Use digits, spaces and + only")
     .optional()
-    .transform((v) => v || null),
+    .transform((v) => v || null)
+    // The same rule as the completion form, so a phone saved here is accepted there.
+    .superRefine((v, ctx) => {
+      const problem = v ? phoneError(v) : null;
+      if (problem) ctx.addIssue({ code: "custom", message: problem });
+    }),
+  host_agency: z.string().optional().transform((v) => cleanHostAgency("yes", v)),
   next: z.string().optional(),
 });
 
@@ -39,22 +47,55 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
   if (!viewer) redirect("/login");
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: toErrors(parsed.error) };
-  const { next, ...values } = parsed.data;
+  const { next, host_agency, ...values } = parsed.data;
   if (values.is_independent) values.company = null;
   const supabase = await createClient();
   const { error } = await supabase
     .from("profiles")
-    .update({ ...values, onboarded_at: viewer.profile.onboarded_at ?? new Date().toISOString() })
+    .update({ ...values, full_name: `${values.first_name} ${values.last_name}`, onboarded_at: viewer.profile.onboarded_at ?? new Date().toISOString() })
     .eq("id", viewer.id);
   if (error) return { error: error.message };
+  // Only the form that shows the box may change the host agency.
+  let host: Awaited<ReturnType<typeof saveHostAgency>>;
+  try {
+    if (formData.has("host_agency") && viewer.profile.role === "agent") host = await saveHostAgency(viewer, host_agency);
+  } catch (e) {
+    console.error("saveHostAgency", e);
+    return { error: "Your other details were saved, but not the host agency. Please try again." };
+  }
+  // Zoho hears about it after the answer is sent: empty fields are filled, and a
+  // value Zoho holds differently becomes a note for the team. Never blocks the save.
+  after(() => pushProfileEdit(viewer, values, host));
   if (next !== undefined) redirect(safeNext(next));
   refresh();
   return { message: "Profile saved." };
 }
 
+/** The verified agency of this name, however it was typed; Zoho slow or down: undefined, and the name stays as typed. */
+const listedAgency = async (name: string) => (await listHostAgencies(3000)).find((a) => a.name.toLowerCase() === name.toLowerCase());
+
+/** Keeps the host agency from the profile page. Returns it when it changed, for Zoho. */
+async function saveHostAgency(viewer: Viewer, typed: string | null): Promise<{ name: string | null; id?: string } | undefined> {
+  const { answers, current } = await getHostAgency(viewer.id);
+  if ((typed ?? "") === (current ?? "")) return undefined;
+  const listed = typed ? await listedAgency(typed) : undefined;
+  const name = listed?.name ?? typed;
+  const affiliated = name ? "yes" : "no";
+  const supabase = createServiceClient();
+  const intake = await supabase.from("hub_advisor_intake").upsert({ user_id: viewer.id, books_through_host: affiliated, host_agency: name }, { onConflict: "user_id" });
+  if (intake.error) throw new Error(intake.error.message);
+  if (answers) {
+    const { error } = await supabase
+      .from("agent_verifications")
+      .update({ answers: { ...answers, host_affiliated: affiliated, host_agency: name ?? undefined, host_agency_id: listed?.id } })
+      .eq("user_id", viewer.id);
+    if (error) throw new Error(error.message);
+  }
+  return { name, id: listed?.id };
+}
+
 /* ------------------------------------------------------------------ complete your profile */
 
-const PHONE = /^[+()\d\s.-]{7,30}$/;
 const LOGO_PATH = /^[0-9a-f-]{36}\/logo-\d+\.(png|jpg|jpeg|webp)$/;
 
 /**
@@ -66,7 +107,8 @@ export async function completeProfile(_prev: FormState, formData: FormData): Pro
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
   const next = safeNext(String(formData.get("next") ?? ""), "/profile/complete");
-  if (viewer.profileCompleted) redirect(next);
+  // An advisor the team verified still owes these details, so their form is taken.
+  if (viewer.profileCompleted && !viewer.profileDetailsOwed) redirect(next);
 
   const raw = Object.fromEntries([...formData].filter(([, v]) => typeof v === "string")) as Record<string, string>;
   if (raw.consortium === OTHER) raw.consortium = raw.consortium_other ?? "";
@@ -82,12 +124,18 @@ export async function completeProfile(_prev: FormState, formData: FormData): Pro
     else typed[key] = url;
   }
   for (const key of ["phone", "mobile"] as const) {
-    if (typed[key] && !PHONE.test(typed[key])) fe[key] = "Use digits, spaces and + only, with the country code";
+    const problem = typed[key] ? phoneError(typed[key]) : null;
+    if (problem) fe[key] = problem;
   }
   if (typed.partner_type && !(PARTNER_TYPES as readonly string[]).includes(typed.partner_type)) delete typed.partner_type;
   if (typed.agency_model && !(AGENCY_MODELS as readonly string[]).includes(typed.agency_model)) delete typed.agency_model;
   for (const key of ["host_affiliated", "consortium_affiliated", "seller_license_required"] as const) {
     if (typed[key] && typed[key] !== "yes" && typed[key] !== "no") delete typed[key];
+  }
+  // A host agency registering as itself is not affiliated to another one.
+  if (typed.partner_type === HOST_AGENCY_TYPE) {
+    delete typed.host_affiliated;
+    delete typed.host_agency;
   }
   // A follow-up only counts when its question says yes.
   if (typed.host_affiliated === "no") delete typed.host_agency;
@@ -97,8 +145,8 @@ export async function completeProfile(_prev: FormState, formData: FormData): Pro
 
   // An agency picked from the list is linked to its Zoho account; any other name becomes a new one.
   if (typed.host_agency) {
-    const wanted = typed.host_agency.toLowerCase();
-    const match = (await listHostAgencies()).find((a) => a.name.toLowerCase() === wanted);
+    // Zoho slow or down: the name is kept as typed and matched when the profile is sent.
+    const match = await listedAgency(typed.host_agency);
     if (match) {
       typed.host_agency = match.name;
       typed.host_agency_id = match.id;
@@ -106,19 +154,19 @@ export async function completeProfile(_prev: FormState, formData: FormData): Pro
   }
 
   // What Zoho already knows. Only for a proven email: Zoho is matched by address.
-  let known: ProfileAnswers = {};
-  let target: { module: "Leads" | "Contacts"; id: string } | null = null;
-  if (zohoConfigured() && (await emailConfirmed(viewer.id))) {
-    const found = await findCrmProfile(viewer.email);
-    if (!found.ok) return { error: "We could not check your details just now. Nothing was lost: please send the form again in a minute." };
-    if (found.data) {
-      known = found.data.answers;
-      target = { module: found.data.module, id: found.data.id };
-    }
+  // When Zoho does not answer the form is not refused: only the questions it
+  // showed are required, the profile is completed, and the send to Zoho stays
+  // owed (the hourly retry and the advisor's next visits take it from there).
+  const { known, target, reachable } = await lookupCrmProfile(viewer, 6000);
+  const shown = String(formData.get("asked") ?? "").split(",").filter(Boolean);
+  const asked = reachable || !shown.length ? null : shown;
+  if ((known.partner_type ?? typed.partner_type) === HOST_AGENCY_TYPE) {
+    delete typed.host_affiliated;
+    delete typed.host_agency;
+    delete typed.host_agency_id;
   }
 
-  const merged = { ...known, ...typed };
-  for (const key of missingAnswers(merged)) fe[key] ??= key === "license_number" ? "Enter your licence number" : key === "host_agency" ? "Tell us your host agency" : key === "consortium" ? "Choose your consortium" : "Answer this question";
+  for (const key of missingForSubmission(typed, known, asked)) fe[key] ??= key === "license_number" ? "Enter your licence number" : key === "host_agency" ? "Tell us your host agency" : key === "consortium" ? "Choose your consortium" : "Answer this question";
 
   const logo = String(formData.get("logo_path") ?? "");
   const logoPath = LOGO_PATH.test(logo) && logo.startsWith(`${viewer.id}/`) ? logo : null;

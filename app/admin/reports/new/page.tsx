@@ -12,7 +12,7 @@ export default async function NewReportPage() {
   const { data: categories } = await supabase.from("categories").select("id, name").order("sort_order").order("name");
   return (
     <>
-      <AdminHeader back={{ href: "/admin/reports", label: "Reports" }} title="New report" description="Choose what it covers, how often it goes out and who gets it. You can preview it and send yourself a test once it is created." />
+      <AdminHeader back={{ href: "/admin/reports", label: "Reports" }} title="New report" description="Once it is created you can see it and send yourself a test." />
       <div className="max-w-3xl rounded-lg bg-card p-5 shadow-card md:p-8">
         <ReportForm categories={categories ?? []} />
       </div>

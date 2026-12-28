@@ -28,8 +28,6 @@ export type HubNavItem = {
   icon: LucideIcon;
   /** Path prefixes that count as "inside" this module. Defaults to href. */
   match?: string[];
-  /** Opens another site in a new tab. */
-  external?: boolean;
   /** What Home counts on this tile: singular and plural. */
   countNoun?: [string, string];
   /** Shorter name for the bottom bar, where five tabs share the width. */
@@ -40,7 +38,8 @@ export type HubNavItem = {
   mobile: "tab" | "more";
 };
 
-const ITEMS: HubNavItem[] = [
+/** Items in display order. */
+export const HUB_NAV: HubNavItem[] = [
   { id: "home", href: "/dashboard", label: "Home", description: "Everything in one place.", icon: House, mobile: "tab" },
   {
     id: "learning",
@@ -70,14 +69,10 @@ export const HUB_TOOLS: { href: string; label: string; description: string; icon
   { href: "/tools/pdf-optimizer", label: "PDF Optimizer", description: "Make a PDF small enough to email. Your files stay on your computer.", icon: FileDown },
 ];
 
-/** Items in display order. */
-export const HUB_NAV: HubNavItem[] = ITEMS.filter((i) => !i.external || i.href);
-
 /** Modules shown as tiles on Home: everything except Home itself and Profile. */
 export const HOME_MODULES = HUB_NAV.filter((i) => i.id !== "home" && i.id !== "profile");
 
 export function isNavActive(pathname: string, item: HubNavItem) {
-  if (item.external) return false;
   const prefixes = item.match ?? [item.href];
   return prefixes.some((p) => pathname === p || pathname.startsWith(`${p}/`));
 }

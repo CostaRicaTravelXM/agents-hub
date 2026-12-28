@@ -2,7 +2,7 @@
 --   npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(30);
 
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
   ('00000000-0000-0000-0000-0000000000e1', 'n-ana@test.dev', now(), '{"first_name":"Ana","last_name":"One"}', 'authenticated', 'authenticated'),
@@ -62,6 +62,24 @@ select is((public.send_hub_broadcast('Only the group', 'For you.', null, 'groups
 reset role;
 select is((select string_agg(to_email, ',' order by id) from public.hub_email_outbox where kind = 'announcement'), 'n-ben@test.dev,n-ben@test.dev', 'announcement emails went only to the advisor who wants them');
 select is((select count(*)::int from public.hub_notifications where user_id = '00000000-0000-0000-0000-0000000000e3'), 0, 'the team is not a recipient');
+
+-- ---------------------------------------------------------------- sign-ups that never confirmed their email
+insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
+  ('00000000-0000-0000-0000-0000000000e5', 'n-bot@test.dev', null, '{"first_name":"Never","last_name":"Confirmed"}', 'authenticated', 'authenticated'),
+  ('00000000-0000-0000-0000-0000000000e6', 'n-made@test.dev', null, '{"first_name":"Made","last_name":"Byteam","staff_invite":"true"}', 'authenticated', 'authenticated');
+insert into public.group_members (group_id, user_id) values ('00000000-0000-0000-0000-0000000000a7', '00000000-0000-0000-0000-0000000000e5');
+-- A role that sends announcements and may not look at people gets the same answer.
+insert into public.hub_roles (id, name, permissions) values ('00000000-0000-0000-0000-0000000000b9', 'pgTAP announcer', '{"notifications":["read","create"]}');
+update public.profiles set hub_role_id = '00000000-0000-0000-0000-0000000000b9' where id = '00000000-0000-0000-0000-0000000000e4';
+set local role authenticated;
+set local request.jwt.claims to '{"sub":"00000000-0000-0000-0000-0000000000e4","role":"authenticated"}';
+select is(public.count_hub_broadcast_recipients('all', '{}'), 3, 'a sign-up that never confirmed its email is not counted; an account the team made is');
+select is(public.count_hub_broadcast_recipients('groups', array['00000000-0000-0000-0000-0000000000a7']::uuid[]), 1, 'nor is it counted in a group');
+select is((public.send_hub_broadcast('Confirmed only', 'News.', null, 'all', '{}', false)).recipient_count, 3, 'a send reaches exactly the ones that were counted');
+select throws_ok($$ select public.hub_broadcast_recipients('all', '{}') $$, '42501', null, 'the list of accounts itself is for the database only');
+reset role;
+select is((select count(*)::int from public.hub_notifications where user_id = '00000000-0000-0000-0000-0000000000e5'), 0, 'and nothing is written for the unconfirmed one');
+delete from public.hub_broadcasts where title = 'Confirmed only';
 
 -- ---------------------------------------------------------------- sent list
 update public.hub_notifications set read_at = now()

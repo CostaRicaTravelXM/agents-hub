@@ -5,7 +5,7 @@ import { LogoBadge, Wordmark } from "@/components/brand";
 import { BellSlot } from "@/components/shell/bell-slot";
 import { BottomTabs, SidebarNav } from "@/components/shell/nav";
 import { ProfileBanner } from "@/components/shell/profile-banner";
-import { UserMenu } from "@/components/shell/user-menu";
+import { AccountMenu } from "@/components/shell/user-menu";
 import { ViewSwitch } from "@/components/shell/view-switch";
 import { cn } from "@/lib/utils";
 
@@ -27,25 +27,19 @@ export function AppShell({ viewer, children }: { viewer: Viewer; children: React
           <Wordmark />
         </Link>
         {staff ? <ViewSwitch current="hub" className="mb-4 shrink-0" /> : null}
-        {/* Only the links scroll on a short screen; the account menu stays in view. */}
-        <div className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3 pb-3 [scrollbar-width:thin]">
+        {/* Only the links scroll on a short screen. The account is top right, beside the bell. */}
+        <div data-tour="main-menu" className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3 [scrollbar-width:thin]">
           <SidebarNav />
-        </div>
-        <div className="shrink-0 border-t border-line pt-4">
-          <UserMenu
-            name={viewer.profile.full_name}
-            email={viewer.email}
-            avatarUrl={viewer.profile.avatar_url}
-          />
         </div>
       </aside>
 
       <div className="min-w-0">
-        {/* The bell floats top right on every page, over the page's own top padding. */}
-        <div className="fixed top-[calc(12px+env(safe-area-inset-top))] right-3 z-40 md:right-5">
+        {/* The bell floats top right on every page, over the page's own top padding. From 1024px the account button sits to its right, nearest the window edge. */}
+        <div data-top-right className="fixed top-[calc(12px+env(safe-area-inset-top))] right-3 z-40 flex items-center gap-2 md:right-5">
           <BellSlot userId={viewer.id} />
+          <AccountMenu name={viewer.profile.full_name} email={viewer.email} avatarUrl={viewer.profile.avatar_url} className="hidden lg:grid" />
         </div>
-        {!staff && !viewer.profileCompleted ? <ProfileBanner /> : null}
+        {!staff && (!viewer.profileCompleted || viewer.profileDetailsOwed) ? <ProfileBanner /> : null}
         <main id="main" className="pb-[calc(84px+env(safe-area-inset-bottom)+24px)] lg:pb-16">
           {children}
         </main>
@@ -72,11 +66,11 @@ export function PageHeader({
 }) {
   return (
     <header className="xm-reveal mb-7 flex flex-col gap-4 md:mb-10 md:flex-row md:items-end md:justify-between">
-      <div className="max-w-2xl">
+      <div data-tour="page-title" className="max-w-2xl">
         <h1 className="xm-title">{title}</h1>
         {lead ? <p className="xm-lead mt-3 text-muted">{lead}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 gap-3">{actions}</div> : null}
+      {actions ? <div data-tour="page-actions" className="flex shrink-0 gap-3">{actions}</div> : null}
     </header>
   );
 }

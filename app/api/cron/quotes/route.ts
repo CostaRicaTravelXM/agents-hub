@@ -1,6 +1,5 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { timingSafeEqual } from "node:crypto";
-import { env } from "@/lib/env";
+import { cronRefused } from "@/lib/cron";
 import { flushOutbox } from "@/lib/hub/email-outbox";
 import { pullQuoteStages, syncPendingQuotes } from "@/lib/hub/quote-sync";
 import { zohoConfigured } from "@/lib/zoho/client";
@@ -15,11 +14,8 @@ export const maxDuration = 300;
  * CRON_SECRET` (vercel.json). Does nothing while Zoho is not connected.
  */
 export async function GET(request: NextRequest) {
-  const secret = env.cronSecret;
-  if (!secret) return NextResponse.json({ error: "CRON_SECRET is not set" }, { status: 503 });
-  const given = Buffer.from(request.headers.get("authorization") ?? "");
-  const wanted = Buffer.from(`Bearer ${secret}`);
-  if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
+  const refused = cronRefused(request);
+  if (refused) return refused;
 
   try {
     if (!zohoConfigured()) return NextResponse.json({ zoho: false, pushed: 0, checked: 0, changed: 0 });

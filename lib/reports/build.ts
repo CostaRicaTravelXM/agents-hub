@@ -16,6 +16,7 @@ export const SECTION_LABEL: Record<Section, { title: string; hint: string }> = {
 export type CourseRow = { id: string; title: string };
 export type AgentRow = { id: string; name: string | null; email: string; company: string | null; country: string | null };
 export type CompletionRow = { agent: AgentRow; courseId: string; completedAt: string };
+export type CertificateRow = { agent: AgentRow; title: string; code: string; issuedAt: string };
 export type NewAgentRow = AgentRow & { createdAt: string };
 
 export type ReportAgent = AgentRow & {
@@ -44,11 +45,13 @@ export type ReportData = {
   graduates: ReportAgent[];
   courses: { title: string; inPeriod: number; total: number }[];
   newAgents: NewAgentRow[];
+  /** Certificates earned in the period, newest first. */
+  certificates: CertificateRow[];
 };
 
 const displayName = (a: AgentRow) => a.name?.trim() || a.email;
 
-export function buildReport(input: { period: Period; scope: string; unit: string; courses: CourseRow[]; completions: CompletionRow[]; newAgents: NewAgentRow[] }): ReportData {
+export function buildReport(input: { period: Period; scope: string; unit: string; courses: CourseRow[]; completions: CompletionRow[]; newAgents: NewAgentRow[]; certificates: CertificateRow[] }): ReportData {
   const { period, courses } = input;
   const start = period.start.getTime();
   const end = period.end.getTime();
@@ -110,5 +113,6 @@ export function buildReport(input: { period: Period; scope: string; unit: string
     graduates,
     courses: courses.map((c) => ({ title: c.title, ...perCourse.get(c.id)! })),
     newAgents,
+    certificates: input.certificates.filter((c) => inPeriod(c.issuedAt)).sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)),
   };
 }

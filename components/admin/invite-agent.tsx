@@ -8,6 +8,7 @@ import { notify } from "@/components/ui/toast";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
+import { keepPage } from "@/lib/keep-page";
 
 type Step = "email" | "details" | "confirm" | "sent";
 type Details = { firstName: string; lastName: string; company: string; isIndependent: boolean };
@@ -47,7 +48,7 @@ export function InviteAgent() {
     e.preventDefault();
     setError(null);
     start(async () => {
-      const r = await lookupAgentForInvite(email);
+      const r = await keepPage(lookupAgentForInvite)(email);
       if (!r.ok || !r.data) return setError(r.ok ? "Something went wrong" : r.error);
       setLookup(r.data);
       if (r.data.status === "member") return;
@@ -67,7 +68,7 @@ export function InviteAgent() {
   function send() {
     setError(null);
     start(async () => {
-      const r = await inviteAgent({ email, first_name: details.firstName, last_name: details.lastName, company: details.isIndependent ? "" : details.company, is_independent: details.isIndependent });
+      const r = await keepPage(inviteAgent)({ email, first_name: details.firstName, last_name: details.lastName, company: details.isIndependent ? "" : details.company, is_independent: details.isIndependent });
       if (!r.ok) return setError(r.error);
       setAgentId(r.data?.agentId ?? null);
       setStep("sent");
@@ -90,7 +91,7 @@ export function InviteAgent() {
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button>
           <UserPlus aria-hidden /> Invite agent
         </Button>
       </DialogTrigger>
@@ -221,7 +222,7 @@ export function ResendInvite({ userId, invited }: { userId: string; invited: boo
       loading={pending}
       onClick={() =>
         start(async () => {
-          const r = await resendAgentInvite(userId);
+          const r = await keepPage(resendAgentInvite)(userId);
           if (!r.ok) return void notify.error("Invitation not sent", { description: r.error });
           notify.success("Invitation sent", { description: "The new link works for one hour." });
         })

@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { MessagesSquare, Plus } from "lucide-react";
-import { requireCompletedProfile } from "@/lib/auth";
+import { requireQuotesAccess } from "@/lib/auth";
 import { listMyQuotes } from "@/lib/hub/quotes";
 import { Page, PageHeader } from "@/components/shell/app-shell";
+import { Tour } from "@/components/shell/tour";
 import { QuoteRow } from "@/components/quotes/quote-bits";
 import { Button } from "@/components/ui/button";
 import { Pagination, pageFrom, pageRange } from "@/components/ui/pagination";
 import { EmptyState } from "@/components/ui/surface";
+import { CancellationPolicyFooter } from "@/components/quotes/cancellation-policy";
+import { getCancellationPolicy } from "@/lib/hub/cancellation-policy-faq";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Quotes" };
@@ -18,17 +21,21 @@ const VIEWS = [
 ] as const;
 
 export default async function QuotesPage({ searchParams }: PageProps<"/quotes">) {
-  const viewer = await requireCompletedProfile("/quotes");
+  const viewer = await requireQuotesAccess("/quotes");
   const sp = await searchParams;
   const closed = sp.show === "closed";
   const page = pageFrom(sp.page);
   const [from, to] = pageRange(page);
   // The other view is only counted, so the tabs can say how many it holds.
-  const [{ rows, total }, other] = await Promise.all([listMyQuotes(viewer.id, { closed, from, to }), listMyQuotes(viewer.id, { closed: !closed, from: 0, to: 0 })]);
+  const [{ rows, total }, other, policy] = await Promise.all([
+    listMyQuotes(viewer.id, { closed, from, to }),
+    listMyQuotes(viewer.id, { closed: !closed, from: 0, to: 0 }),
+    getCancellationPolicy(),
+  ]);
   const counts = { open: closed ? other.total : total, closed: closed ? total : other.total };
   const any = counts.open + counts.closed > 0;
   const newButton = (
-    <Button asChild size="lg">
+    <Button asChild size="lg" data-tour="quote-new">
       <Link href="/quotes/new">
         <Plus aria-hidden /> Request a quote
       </Link>
@@ -46,7 +53,7 @@ export default async function QuotesPage({ searchParams }: PageProps<"/quotes">)
         <EmptyState icon={<MessagesSquare />} title="No requests yet" body="Send the first one. It takes about two minutes, and you can leave open what you do not know yet." action={newButton} />
       ) : (
         <>
-          <nav aria-label="Show" className="mb-4 flex flex-wrap gap-2">
+          <nav data-tour="quote-views" aria-label="Show" className="mb-4 flex flex-wrap gap-2">
             {VIEWS.map((v) => (
               <Link
                 key={v.key}
@@ -63,7 +70,7 @@ export default async function QuotesPage({ searchParams }: PageProps<"/quotes">)
           </nav>
           {rows.length ? (
             <>
-              <ul className="divide-y divide-line">
+              <ul data-tour="quote-list" className="divide-y divide-line">
                 {rows.map((q) => (
                   <li key={q.id}>
                     <QuoteRow quote={q} href={`/quotes/${q.id}`} unread={q.agent_unread} />
@@ -77,6 +84,8 @@ export default async function QuotesPage({ searchParams }: PageProps<"/quotes">)
           )}
         </>
       )}
+      <CancellationPolicyFooter policy={policy} />
+      <Tour name="hub.quotes" />
     </Page>
   );
 }

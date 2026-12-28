@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { adminClient } from "./admin-client";
-import { MAILPIT, signIn } from "./helpers";
+import { deleteFromMore, MAILPIT, openFold, signIn } from "./helpers";
 
 /** The newest email in Mailpit to this address whose subject contains `subject`. */
 async function findMail(to: string, subject: string) {
@@ -17,27 +17,27 @@ test.describe("admin reports", () => {
     await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Courses", exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Reports", exact: true })).toHaveCount(0);
     await page.goto("/admin/reports");
-    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page).toHaveURL(/\/admin\/my-day$/);
   });
 
   test("create a report, preview it, send a test and send it to the list", async ({ page }) => {
     const name = `E2E completions ${Date.now()}`;
     const boss = `boss-${Date.now()}@reports.test`;
     await signIn(page, "admin@travelxm.test");
-    await page.goto("/admin");
-    await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Reports", exact: true }).click();
+    await page.goto("/admin/reports");
     await page.getByRole("link", { name: "New report" }).first().click();
 
     await page.getByLabel("Report name").fill(name);
     await expect(page.getByLabel("How often")).toHaveValue("semimonthly");
-    await page.getByLabel("Send to").fill("not-an-email");
-    await page.getByLabel("Send to").press("Enter");
+    await page.getByRole("textbox", { name: "Send to" }).fill("not-an-email");
+    await page.getByRole("textbox", { name: "Send to" }).press("Enter");
     await expect(page.getByText("is not a valid email address")).toBeVisible();
-    await page.getByLabel("Send to").fill(boss);
-    await page.getByLabel("Send to").press("Enter");
-    await page.getByLabel("Send to").fill("second@reports.test");
-    await page.getByLabel("Send to").press("Enter");
+    await page.getByRole("textbox", { name: "Send to" }).fill(boss);
+    await page.getByRole("textbox", { name: "Send to" }).press("Enter");
+    await page.getByRole("textbox", { name: "Send to" }).fill("second@reports.test");
+    await page.getByRole("textbox", { name: "Send to" }).press("Enter");
     await expect(page.getByRole("list", { name: "Recipients" }).getByRole("listitem")).toHaveCount(2);
+    await openFold(page);
     await page.getByLabel("Opening note").fill("Hello from the e2e run.");
     await page.getByRole("button", { name: "Create report" }).click();
     await page.waitForURL(/\/admin\/reports\/[0-9a-f-]{36}/);
@@ -50,14 +50,20 @@ test.describe("admin reports", () => {
     await expect(frame.getByRole("heading", { name: /^Completed all \d+ masterclasses$/ })).toBeVisible();
     await expect(frame.getByRole("heading", { name: "Totals per course" })).toBeVisible();
 
-    // Both lists of the period download as Excel files.
+    // A new report starts with everything, and says so.
+    await expect(page.getByLabel("Period", { exact: true })).toHaveValue("all");
+    await expect(frame.getByText(/^Everything up to /)).toBeVisible();
+    await expect(page.getByRole("switch", { name: "Include everything in the next email" })).toBeChecked();
+
+    // The Excel file of the email can be downloaded here too.
     const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    for (const label of ["Excel: agents who completed everything", "Excel: everyone who completed something in this period"]) {
-      const href = await page.getByRole("link", { name: label }).getAttribute("href");
+    await openFold(page, "Download");
+    {
+      const href = await page.getByRole("link", { name: "The Excel file" }).getAttribute("href");
       const file = await page.request.get(href!);
       expect(file.status()).toBe(200);
       expect(file.headers()["content-type"]).toBe(XLSX);
-      expect(file.headers()["content-disposition"]).toMatch(/attachment; filename="travelxm-(completed-everything|completions)-.+\.xlsx"/);
+      expect(file.headers()["content-disposition"]).toMatch(/attachment; filename="travelxm-agents-everything-up-to-.+\.xlsx"/);
       expect((await file.body()).subarray(0, 2).toString()).toBe("PK");
     }
 
@@ -74,6 +80,17 @@ test.describe("admin reports", () => {
     await expect.poll(() => findMail(boss, name), { timeout: 15_000 }).not.toBeNull();
     const mail = (await findMail(boss, name))!;
     expect(mail.To.map((t) => t.Address).sort()).toEqual([boss, "second@reports.test"].sort());
+    // The Excel travels in the email, with no link that opens without signing in.
+    const full = (await (await fetch(`${MAILPIT}/message/${mail.ID}`)).json()) as { HTML: string; Attachments: { FileName: string; ContentType: string; PartID: string }[] };
+    expect(full.Attachments).toHaveLength(1);
+    expect(full.Attachments[0]).toMatchObject({ ContentType: XLSX, FileName: expect.stringMatching(/^travelxm-agents-everything-up-to-.+\.xlsx$/) });
+    expect(full.HTML).not.toContain("/api/reports/download");
+    const bytes = await (await fetch(`${MAILPIT}/message/${mail.ID}/part/${full.Attachments[0].PartID}`)).arrayBuffer();
+    expect(Buffer.from(bytes).subarray(0, 2).toString()).toBe("PK");
+    // Everything went out once: the next one covers its own period.
+    await page.reload();
+    await expect(page.getByRole("switch", { name: "Include everything in the next email" })).not.toBeChecked();
+    await expect(page.getByLabel("Period", { exact: true })).toHaveValue("current");
 
     // Dates chosen by hand: the first day, then the last, from the calendar.
     const crDay = (d: Date) => new Intl.DateTimeFormat("en-US", { timeZone: "America/Costa_Rica", month: "short", day: "numeric", year: "numeric" }).format(d);
@@ -100,14 +117,14 @@ test.describe("admin reports", () => {
 
     // Both sends are in the history; then pause and delete.
     await page.goto("/admin/reports");
-    const history = page.getByRole("region", { name: "Sent recently" });
+    await openFold(page, "Sent recently");
+    const history = page.locator("details").filter({ hasText: "Sent recently" });
     await expect(history.getByRole("row").filter({ hasText: name }).filter({ has: page.getByText("Test", { exact: true }) })).toHaveCount(1);
     await expect(history.getByRole("row").filter({ hasText: name }).filter({ has: page.getByText("Sent by hand", { exact: true }) })).toHaveCount(1);
     await page.getByRole("switch", { name: `Send “${name}” automatically` }).click();
     await expect(page.getByText("Report paused")).toBeVisible();
     await page.getByRole("link", { name, exact: true }).first().click();
-    await page.getByRole("button", { name: "Delete" }).click();
-    await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+    await deleteFromMore(page, "Delete this report");
     await page.waitForURL(/\/admin\/reports$/);
     await expect(page.getByRole("link", { name, exact: true })).toHaveCount(0);
   });
@@ -164,7 +181,7 @@ test.describe("admin reports", () => {
       }
       expect((await request.get(`/api/reports/download/${token}?list=salaries`)).status()).toBe(404);
       expect((await request.get(`/api/reports/download/${randomBytes(32).toString("base64url")}?list=graduates`)).status()).toBe(404);
-      expect((await request.get(`/api/admin/reports/${schedule!.id}/export?list=graduates`)).status()).toBe(403);
+      expect((await request.get(`/api/admin/reports/${schedule!.id}/export`)).status()).toBe(403);
 
       // After 90 days the link stops working.
       await db.from("hub_report_runs").update({ created_at: new Date(Date.now() - 91 * 86400_000).toISOString() }).eq("download_token_hash", hash);

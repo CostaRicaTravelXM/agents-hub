@@ -81,8 +81,9 @@ export function BarList({
   const max = Math.max(1, ...items.map((i) => i.value));
   return (
     <ul className="space-y-3.5" aria-label={`Ranked by ${unit}`}>
-      {items.map((i) => (
-        <li key={i.label} className="group">
+      {/* Two lessons in different courses can share a title ("Quiz"), so the place in the list is part of the key. */}
+      {items.map((i, n) => (
+        <li key={`${n}:${i.label}`} className="group">
           <div className="mb-1.5 flex items-baseline justify-between gap-3">
             <span className="min-w-0 truncate text-[15px] font-semibold text-ink">
               {i.label}

@@ -4,7 +4,7 @@ import path from "node:path";
 import { DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { expect, test } from "@playwright/test";
 import { adminClient, storageClient } from "./admin-client";
-import { signIn } from "./helpers";
+import { signIn, openFold } from "./helpers";
 
 /**
  * A group-only trip with no dates yet and an itinerary PDF. The seeded "Partner
@@ -25,6 +25,7 @@ test("a group-only trip: every agent reads it, only the group applies", async ({
     await admin.goto("/admin/fam-trips/new");
     await admin.getByLabel("Title").fill(title);
     await admin.getByLabel("Summary").fill("A test departure for one partner agency.");
+    await openFold(admin);
     await admin.getByLabel("Interest form link").fill("https://example.com/fam-form");
     const uploaded = admin.waitForResponse((r) => r.url().endsWith("/api/admin/upload") && r.request().method() === "POST");
     await admin.locator('input[type="file"][accept*="application/pdf"]').setInputFiles(pdf);

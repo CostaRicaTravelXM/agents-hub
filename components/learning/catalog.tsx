@@ -72,7 +72,7 @@ export function Catalog({ courses, initialCategory }: { courses: CourseSummary[]
             </button>
           ))}
         </ScrollRail>
-        <label className="relative block md:w-80">
+        <label data-tour="learning-search" className="relative block md:w-80">
           <span className="sr-only">Search courses</span>
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 stroke-[1.75] text-muted" />
           <input

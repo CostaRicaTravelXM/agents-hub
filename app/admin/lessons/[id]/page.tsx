@@ -2,19 +2,20 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
-import { requirePermission } from "@/lib/auth";
+import { can, requirePermission } from "@/lib/auth";
 import { ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { LESSON_TYPE_LABEL } from "@/lib/course";
 import { AdminHeader } from "@/components/admin/ui";
-import { LessonEditor } from "@/components/admin/lesson-editor";
-import { QuizEditor, type EditorQuestion } from "@/components/admin/quiz-editor";
+import { deleteLesson } from "@/app/actions/admin";
+import { MoreMenu } from "@/components/admin/editor";
+import { LessonEditor, type LessonQuiz } from "@/components/admin/lesson-editor";
 import { Button } from "@/components/ui/button";
 
 export const metadata: Metadata = { title: "Edit lesson" };
 
 export default async function LessonEditPage({ params }: PageProps<"/admin/lessons/[id]">) {
-  await requirePermission("courses");
+  const viewer = await requirePermission("courses");
   const { id } = await params;
   const supabase = await createClient();
   const { data: lesson } = await supabase
@@ -24,7 +25,7 @@ export default async function LessonEditPage({ params }: PageProps<"/admin/lesso
     .maybeSingle();
   if (!lesson || !lesson.course || !lesson.module) notFound();
 
-  let quiz: { passing_score: number; max_attempts: number | null; shuffle_questions: boolean; questions: EditorQuestion[] } | null = null;
+  let quiz: LessonQuiz | null = null;
   if (lesson.type === "quiz") {
     const { data } = await supabase
       .from("quizzes")
@@ -56,21 +57,27 @@ export default async function LessonEditPage({ params }: PageProps<"/admin/lesso
         description={`${LESSON_TYPE_LABEL[lesson.type]} lesson`}
         title={lesson.title}
         actions={
-          <Button asChild variant="secondary">
-            <Link href={`/learn/${course.slug}/${lesson.id}`} target="_blank">
-              <Eye aria-hidden /> Preview
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="secondary">
+              <Link href={`/learn/${course.slug}/${lesson.id}`} target="_blank">
+                <Eye aria-hidden /> View as agent
+              </Link>
+            </Button>
+            <MoreMenu
+              remove={{
+                run: deleteLesson.bind(null, lesson.id),
+                label: "Delete this lesson",
+                title: `Delete “${lesson.title}”?`,
+                body: "The lesson, its files and every advisor’s progress on it are deleted. They cannot be recovered.",
+                after: `/admin/courses/${course.id}?tab=structure`,
+                allowed: can(viewer, "courses", "create") || can(viewer, "courses", "update"),
+              }}
+            />
+          </>
         }
       />
       <ViewOnly>
-        <LessonEditor lesson={rest} courseId={course.id} />
-        {quiz ? (
-          <section className="mt-6 rounded-lg bg-card p-5 shadow-card md:p-6">
-            <h2 className="mb-5 font-ui text-[18px] font-semibold text-ink">Questions</h2>
-            <QuizEditor lessonId={lesson.id} initial={quiz} />
-          </section>
-        ) : null}
+        <LessonEditor lesson={rest} quiz={quiz} courseId={course.id} />
       </ViewOnly>
     </>
   );

@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Checkbox as RCheckbox, RadioGroup as RRadio, Select as RSelect, Switch as RSwitch } from "radix-ui";
 import { Check, ChevronDown } from "lucide-react";
+import { Help } from "@/components/ui/help";
 import { cn } from "@/lib/utils";
 
 const control =
@@ -39,6 +40,9 @@ export function Label({ className, ...props }: React.LabelHTMLAttributes<HTMLLab
   return <label className={cn("block font-ui text-[15px] font-semibold text-ink", className)} {...props} />;
 }
 
+/** What an editor found wrong and the id of its field, so that field says it too (components/admin/editor.tsx). */
+export const FieldProblem = React.createContext<{ id: string | null; text: string } | null>(null);
+
 export function Field({
   label,
   htmlFor,
@@ -47,6 +51,8 @@ export function Field({
   children,
   className,
   optional,
+  tour,
+  help,
 }: {
   label: string;
   htmlFor?: string;
@@ -55,18 +61,28 @@ export function Field({
   optional?: boolean;
   children: React.ReactNode;
   className?: string;
+  /** Its name for the guided tours (lib/hub/tours.ts). */
+  tour?: string;
+  /** A longer explanation, one press away in the "?" beside the label. */
+  help?: React.ReactNode;
 }) {
+  const problem = React.useContext(FieldProblem);
   return (
-    <div className={cn("space-y-2", className)}>
-      <Label htmlFor={htmlFor}>
-        {label}
-        {optional ? <span className="ml-1.5 font-normal text-muted">optional</span> : null}
-      </Label>
+    <div data-tour={tour} className={cn("space-y-2", className)}>
+      <div className="flex items-center">
+        <Label htmlFor={htmlFor}>
+          {label}
+          {optional ? <span className="ml-1.5 font-normal text-muted">optional</span> : null}
+        </Label>
+        {help ? <Help about={label}>{help}</Help> : null}
+      </div>
       {children}
       {error ? (
         <p className="text-[15px] text-danger" role="alert">
           {error}
         </p>
+      ) : problem && htmlFor && problem.id === htmlFor ? (
+        <p className="text-[15px] font-semibold text-danger">{problem.text}</p>
       ) : hint ? (
         <p className="text-[15px] text-muted">{hint}</p>
       ) : null}

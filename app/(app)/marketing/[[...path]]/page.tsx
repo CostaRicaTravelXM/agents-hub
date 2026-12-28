@@ -8,6 +8,7 @@ import { DriveError, driveFolderId, resolveDrivePath, type DriveFolder } from "@
 import { displayName } from "@/lib/hub/drive-links";
 import { listLinks, type HubLink } from "@/lib/hub/queries";
 import { Page, PageHeader } from "@/components/shell/app-shell";
+import { Tour } from "@/components/shell/tour";
 import { DriveBrowser } from "@/components/hub/drive-browser";
 import { EmptyState } from "@/components/ui/surface";
 
@@ -30,7 +31,7 @@ function hostLabel(url: string) {
 /** Folders and pages that live outside the Hub. Also what everyone sees when Drive cannot be read here. */
 function LinkTiles({ links }: { links: HubLink[] }) {
   return (
-    <ul className="grid gap-3 md:grid-cols-2 md:gap-4">
+    <ul data-tour="marketing-folders" className="grid gap-3 md:grid-cols-2 md:gap-4">
       {links.map((l) => (
         <li key={l.id}>
           <a
@@ -94,6 +95,7 @@ export default async function MarketingPage({ params }: PageProps<"/marketing/[[
         ) : (
           <EmptyState icon={<FolderOpen aria-hidden />} title="No folders shared yet" body="The TravelXM team will add the marketing folder here." />
         )}
+        <Tour name="hub.marketing" />
       </Page>
     );
   }
@@ -129,6 +131,7 @@ export default async function MarketingPage({ params }: PageProps<"/marketing/[[
           <LinkTiles links={others} />
         </section>
       ) : null}
+      <Tour name="hub.marketing" />
     </Page>
   );
 }

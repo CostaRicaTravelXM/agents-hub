@@ -67,7 +67,13 @@ export function nextClose(c: Cadence, now: Date): Date {
 export type Period = { start: Date; end: Date };
 /** A chosen first and last day, as "2026-12-01". */
 export type DayRange = { from: string; to: string };
-export type PeriodChoice = "current" | "last" | DayRange;
+export type PeriodChoice = "current" | "last" | "all" | DayRange;
+
+/** Where a report of everything starts: before anything happened in the Hub. */
+const BEGINNING = new Date(0);
+/** Everything since the Hub opened, up to `end`: what the first email of a report covers. */
+export const everythingUpTo = (end: Date): Period => ({ start: BEGINNING, end });
+export const isEverything = (p: Period) => p.start.getTime() === BEGINNING.getTime();
 
 /** Today's calendar date in Costa Rica, as "2026-12-14". */
 export function reportToday(now: Date): string {
@@ -110,14 +116,16 @@ export function choosePeriod(c: Cadence, choice: PeriodChoice, now: Date): Perio
     if (!period) throw new Error("Choose a first and a last day, no later than today.");
     return period;
   }
+  if (choice === "all") return everythingUpTo(now);
   const last = lastClose(c, now);
   return choice === "last" ? periodEndingAt(c, last) : { start: last, end: now };
 }
 
-/** The period an Admin address asks for: ?period=current, ?period=last or ?period=custom&from=…&to=…. Null when the chosen days are not valid. */
+/** The period an Admin address asks for: ?period=current, ?period=last, ?period=all or ?period=custom&from=…&to=…. Null when the chosen days are not valid. */
 export function periodFromQuery(c: Cadence, query: URLSearchParams, now: Date): Period | null {
   if (query.get("period") === "custom") return customPeriod({ from: query.get("from") ?? "", to: query.get("to") ?? "" }, now);
-  return choosePeriod(c, query.get("period") === "last" ? "last" : "current", now);
+  const choice = query.get("period");
+  return choosePeriod(c, choice === "last" || choice === "all" ? choice : "current", now);
 }
 
 const dayFormat = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: REPORT_TIME_ZONE, ...opts });
@@ -127,6 +135,7 @@ const dayFormat = (opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(
  * a period that ends before its first full day began (a preview minutes after a close) shows that one day.
  */
 export function periodLabel(p: Period): string {
+  if (isEverything(p)) return `Everything up to ${formatDay(p.end)}`;
   const firstDay = new Date(Math.min(p.start.getTime() + DAY, Math.max(p.end.getTime(), p.start.getTime())));
   const parts = (d: Date) => Object.fromEntries(dayFormat({ month: "short", day: "numeric", year: "numeric" }).formatToParts(d).map((x) => [x.type, x.value]));
   const a = parts(firstDay);

@@ -4,8 +4,10 @@ import { env } from "@/lib/env";
 import type { Tables } from "@/lib/database.types";
 import { buildAgentsHubZohoLead } from "@/lib/hub/crm-payload";
 import { flushOutbox } from "@/lib/hub/email-outbox";
+import { quoteExtraDetails } from "@/lib/hub/quote-details";
+import { bookingAmount } from "@/lib/hub/quote-options";
 import { isQuoteStatus, statusFromZoho, travelersLabel, tripDates, zohoStage, type QuoteStatus } from "@/lib/hub/quote-stages";
-import { ADVISOR_ACCOUNT, HOST_AFFILIATED_FIELD, INDEPENDENT_ACCOUNT, INDEPENDENT_COMPANY, QUOTE_TAG, ZOHO_LAYOUTS, buildZohoDeal } from "@/lib/zoho/fields";
+import { ADVISOR_ACCOUNT, HOST_AFFILIATED_FIELD, HOST_AGENCY_ACCOUNT, INDEPENDENT_ACCOUNT, INDEPENDENT_COMPANY, QUOTE_TAG, ZOHO_LAYOUTS, buildZohoDeal, companyUnanswered } from "@/lib/zoho/fields";
 import {
   addNote,
   addTags,
@@ -16,6 +18,7 @@ import {
   findAccountByName,
   findRecordByEmail,
   getDeals,
+  listContactDeals,
   updateDeal,
   updateRecord,
   zohoConfigured,
@@ -38,7 +41,15 @@ const failed = (message: string): ZohoResult<never> => ({ ok: false, reason: "ht
  * name, the shared one for advisors with no agency, or a new one with that
  * name. A name that only looks similar is never matched.
  */
-const isPlaceholderCompany = (company: string) => !company || company.toLowerCase() === INDEPENDENT_COMPANY.toLowerCase();
+// Not an agency's name: empty, "Not provided yet" (a blank agency at sign-up) or "Independent".
+const isPlaceholderCompany = (company: string) => companyUnanswered(company) || company.trim().toLowerCase() === INDEPENDENT_COMPANY.toLowerCase();
+
+/** The type of a new Account for the advisor's own agency: a host agency if that is what they answered in the Hub. */
+function accountType(hubAnswers: unknown, underHost: boolean): string {
+  const partner = hubAnswers && typeof hubAnswers === "object" ? (hubAnswers as Record<string, unknown>).partner_type : null;
+  if (partner === HOST_AGENCY_ACCOUNT.value) return HOST_AGENCY_ACCOUNT.value;
+  return underHost ? ADVISOR_ACCOUNT.underHost : ADVISOR_ACCOUNT.independent;
+}
 
 /** Says which step Zoho refused, so the reason in Admin can be acted on without opening Zoho. */
 const at = <T>(step: string, result: ZohoResult<T>): ZohoResult<T> => (result.ok ? result : { ...result, message: `${step}: ${result.message}` });
@@ -56,22 +67,23 @@ function underHostAgency(hubAnswers: unknown, record: Record<string, unknown>): 
   return inZoho === true || str(inZoho).toLowerCase() === "yes";
 }
 
-async function resolveAccount(agency: string, advisorEmail: string, underHost: boolean): Promise<ZohoResult<{ id: string; created: boolean }>> {
+async function resolveAccount(agency: string, advisorEmail: string, type: string): Promise<ZohoResult<{ id: string; created: boolean; name: string }>> {
   const shared = isPlaceholderCompany(agency);
   const name = shared ? INDEPENDENT_ACCOUNT : agency;
   const existing = await findAccountByName(name);
   if (!existing.ok) return at("Account not looked up", existing);
-  if (existing.data) return { ok: true, data: { id: existing.data.id, created: false } };
-  return at(
+  if (existing.data) return { ok: true, data: { id: existing.data.id, created: false, name } };
+  const made = at(
     "Account not created",
     await createAccount({
       Account_Name: name.slice(0, 200),
       Layout: { id: ZOHO_LAYOUTS.accountsTravelAgents },
       // Mandatory on this layout: Zoho answers MANDATORY_NOT_FOUND without it.
-      [ADVISOR_ACCOUNT.field]: underHost && !shared ? ADVISOR_ACCOUNT.underHost : ADVISOR_ACCOUNT.independent,
+      [ADVISOR_ACCOUNT.field]: shared ? ADVISOR_ACCOUNT.independent : type,
       Description: `Added by the Agents Hub when ${advisorEmail} asked for a quote. Please check the name.`,
     }),
   );
+  return made.ok ? { ok: true, data: { id: made.data.id, created: true, name } } : made;
 }
 
 /**
@@ -113,14 +125,18 @@ export async function ensureAdvisorContact(profile: AdvisorProfile, saved: Saved
     lead = { ok: true, data: { module: "Leads", id: created.data.id, record: { Company: ownAgency } } };
   }
 
-  const agency = str(lead.data!.record.Company) || ownAgency;
-  const account = await resolveAccount(agency, email, underHostAgency(hubAnswers, lead.data!.record));
+  // A Lead whose Company is only a placeholder takes the agency written in the Hub, if there is one.
+  const leadCompany = str(lead.data!.record.Company);
+  const placeholder = isPlaceholderCompany(leadCompany);
+  const agency = placeholder ? ownAgency : leadCompany;
+  const account = await resolveAccount(agency, email, accountType(hubAnswers, underHostAgency(hubAnswers, lead.data!.record)));
   if (!account.ok) return account;
   // Zoho only converts a Lead into an Account that carries the Lead's company name.
-  // "Independent" is a placeholder the Hub itself wrote (the field is mandatory), so
-  // it is replaced by the shared Account's name. A real company name is never changed.
-  if (isPlaceholderCompany(str(lead.data!.record.Company))) {
-    const renamed = await updateRecord("Leads", lead.data!.id, { Company: INDEPENDENT_ACCOUNT });
+  // "Independent" and "Not provided yet" are placeholders the Hub itself wrote (the field
+  // is mandatory), so they are replaced by the Account's name: the agency from the Hub,
+  // or the shared Account. A real company name is never changed.
+  if (placeholder) {
+    const renamed = await updateRecord("Leads", lead.data!.id, { Company: account.data.name });
     if (!renamed.ok) return failed(`The Lead could not be prepared for conversion: ${renamed.message}`);
   }
   const converted = at("Lead not converted", await convertLead(lead.data!.id, account.data.id));
@@ -152,7 +168,7 @@ async function fromContact(contactId: string, record: Record<string, unknown>, o
 
   let accountId = idOf(record.Account_Name);
   if (!accountId) {
-    const account = await resolveAccount(ownAgency, email, underHostAgency(hubAnswers, record));
+    const account = await resolveAccount(ownAgency, email, accountType(hubAnswers, underHostAgency(hubAnswers, record)));
     if (!account.ok) return account;
     accountId = account.data.id;
     // Only the empty Account is filled; nothing else on the Contact is touched.
@@ -163,10 +179,18 @@ async function fromContact(contactId: string, record: Record<string, unknown>, o
   return { ok: true, data: { contactId, accountId, ownerId, notice: notices.join(" ") || null } };
 }
 
-function requestNote(q: Quote, advisor: AdvisorProfile): string {
+/** Who typed in a request that arrived by email, for the Booking's description and note. Null for a request the advisor sent. */
+async function enteredByOf(supabase: Service, q: Quote): Promise<string | null> {
+  if (!q.staff_created) return null;
+  const { data } = q.created_by ? await supabase.from("profiles").select("full_name").eq("id", q.created_by).maybeSingle() : { data: null };
+  return data?.full_name?.trim() || "the TravelXM team";
+}
+
+function requestNote(q: Quote, advisor: AdvisorProfile, enteredBy: string | null = null): string {
   const line = (label: string, value: string | number | null | undefined) => (value === null || value === undefined || value === "" ? null : `${label}: ${value}`);
   return [
     line("Advisor", `${advisor.full_name || advisor.email} <${advisor.email}>`),
+    line("Received", enteredBy ? `by email, entered in the Hub by ${enteredBy}` : null),
     line("Trip", q.title),
     line("Destination", q.destination),
     line("Dates", tripDates(q.start_date, q.end_date, q.flexible_dates)),
@@ -176,10 +200,42 @@ function requestNote(q: Quote, advisor: AdvisorProfile): string {
     line("Departure city", q.departure_city),
     line("Purpose", q.purpose),
     line("Interests", q.interests),
-    line("From the Hub page", q.source_title),
+    line(q.source_kind === "course" ? "Started from the masterclass" : "From the Hub page", q.source_title),
+    ...quoteExtraDetails(q).map(([label, value]) => line(label, value)),
     q.notes ? `\n${q.notes}` : null,
-    `\nHub request #${q.id}: ${env.appUrl.replace(/\/+$/, "")}/admin/quotes/${q.id}`,
+    `\nHub request #${q.id}: ${hubUrlOf(q.id)}`,
   ].filter(Boolean).join("\n");
+}
+
+/** The database stops at the same number (claim_hub_quote_sync, hub_quote_sync_queue); after the first few, tries are hours apart. */
+export const MAX_SYNC_TRIES = 30;
+const hubUrlOf = (quoteId: number) => `${env.appUrl.replace(/\/+$/, "")}/admin/quotes/${quoteId}`;
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/**
+ * The Booking an earlier try created for this request, if there is one: the
+ * Contact's Booking whose description carries this request's Hub link.
+ */
+async function findBookingOfRequest(contactId: string, quoteId: number): Promise<ZohoResult<string | null>> {
+  const deals = await listContactDeals(contactId);
+  if (!deals.ok) return deals;
+  const url = hubUrlOf(quoteId);
+  // The link must end there: request 1001 is not request 10010.
+  const mine = deals.data.find((d) => {
+    const at = d.description.indexOf(url);
+    return at >= 0 && !/\d/.test(d.description.charAt(at + url.length));
+  });
+  return { ok: true, data: mine?.id ?? null };
+}
+
+/** Writes the Booking id on the request, trying again when the write fails. */
+async function saveBookingId(supabase: Service, quoteId: number, dealId: string): Promise<boolean> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await wait(150 * attempt);
+    const { error } = await supabase.from("hub_quote_requests").update({ zoho_deal_id: dealId, crm_synced_at: new Date().toISOString() }).eq("id", quoteId);
+    if (!error) return true;
+  }
+  return false;
 }
 
 /**
@@ -215,7 +271,7 @@ async function sendQuote(supabase: Service, q: Quote): Promise<Partial<Quote>> {
     .single();
   if (!advisor) return { crm_sync_error: "The advisor's account no longer exists" };
   // The team can raise a request to try the screens; it never becomes a Booking.
-  if (advisor.role !== "agent") return { crm_sync_error: "Raised from a team account, so it was not sent to Zoho CRM.", crm_attempts: 8 };
+  if (advisor.role !== "agent") return { crm_sync_error: "Raised from a team account, so it was not sent to Zoho CRM.", crm_attempts: MAX_SYNC_TRIES };
 
   const errors: string[] = [];
   const patch: Partial<Quote> = {};
@@ -231,35 +287,60 @@ async function sendQuote(supabase: Service, q: Quote): Promise<Partial<Quote>> {
       .eq("user_id", q.agent_id);
     if (target.data.notice) patch.crm_notice = target.data.notice;
 
-    const created = await createDeal(
-      buildZohoDeal({
-        title: q.title,
-        stage: zohoStage(q.status),
-        contactId: target.data.contactId,
-        accountId: target.data.accountId,
-        ownerId: target.data.ownerId,
-        destination: q.destination,
-        startDate: q.start_date,
-        endDate: q.end_date,
-        flexibleDates: q.flexible_dates,
-        adults: q.adults,
-        children: q.children,
-        budgetPerPerson: q.budget_per_person,
-        departureCity: q.departure_city,
-        purpose: q.purpose,
-        rooms: q.rooms,
-        interests: q.interests,
-        notes: q.notes,
-        sourceTitle: q.source_title,
-        hubUrl: `${env.appUrl.replace(/\/+$/, "")}/admin/quotes/${q.id}`,
-      }),
-    );
-    if (!created.ok) return { ...patch, crm_sync_error: `Booking not created: ${created.message}`.slice(0, 1000) };
-    dealId = created.data.id;
+    // An earlier try got as far as asking Zoho for a Booking and its id never
+    // reached the Hub (the answer was lost, or the write failed). Zoho may have
+    // it: look before creating, and create nothing while Zoho cannot be asked.
+    if (q.crm_deal_create_started_at) {
+      const earlier = await findBookingOfRequest(target.data.contactId, q.id);
+      if (!earlier.ok) return { ...patch, crm_sync_error: `Booking not created: Zoho could not be asked whether an earlier try already made it (${earlier.message})`.slice(0, 1000) };
+      dealId = earlier.data;
+    }
+
+    const foundInZoho = Boolean(dealId);
+    if (!dealId) {
+      // Written before Zoho is asked: if this try dies after Zoho created the
+      // Booking, the next one knows to look for it first.
+      const { error: noteError } = await supabase.from("hub_quote_requests").update({ crm_deal_create_started_at: new Date().toISOString() }).eq("id", q.id);
+      if (noteError) return { ...patch, crm_sync_error: "Booking not created: the Hub could not save its own notes just now. It will try again." };
+
+      const created = await createDeal(
+        buildZohoDeal({
+          title: q.title,
+          stage: zohoStage(q.status),
+          contactId: target.data.contactId,
+          accountId: target.data.accountId,
+          ownerId: target.data.ownerId,
+          destination: q.destination,
+          startDate: q.start_date,
+          endDate: q.end_date,
+          flexibleDates: q.flexible_dates,
+          adults: q.adults,
+          children: q.children,
+          budgetPerPerson: q.budget_per_person,
+          departureCity: q.departure_city,
+          purpose: q.purpose,
+          rooms: q.rooms,
+          interests: q.interests,
+          notes: q.notes,
+          sourceTitle: q.source_title,
+          hubUrl: hubUrlOf(q.id),
+          enteredBy: await enteredByOf(supabase, q),
+          details: [...quoteExtraDetails(q), ...(q.trip_mobile ? ([["Mobile on trip", q.trip_mobile]] as [string, string][]) : [])],
+        }),
+      );
+      if (!created.ok) return { ...patch, crm_sync_error: `Booking not created: ${created.message}`.slice(0, 1000) };
+      dealId = created.data.id;
+    }
+
     // Kept at once: whatever fails after this, a retry never makes a second Booking.
-    await supabase.from("hub_quote_requests").update({ zoho_deal_id: dealId, crm_synced_at: new Date().toISOString() }).eq("id", q.id);
-    // The Booking was created in the stage the request had at that moment.
-    await supabase.from("hub_quote_requests").update({ stage_push_pending: false }).eq("id", q.id).eq("status", q.status);
+    // The closing write of this run carries the id again, in case this one fails;
+    // and if that fails too, the next run finds the Booking in Zoho by its link.
+    const kept = await saveBookingId(supabase, q.id, dealId);
+    if (!kept) console.error("syncQuote: Booking", dealId, "of request", q.id, "could not be written down; the next run looks it up in Zoho");
+    Object.assign(patch, { zoho_deal_id: dealId, crm_synced_at: new Date().toISOString() });
+    // A Booking created just now is in the stage the request had at that moment. One found
+    // from an earlier try may be a stage behind: whatever is owed is sent below.
+    if (!foundInZoho) await supabase.from("hub_quote_requests").update({ stage_push_pending: false }).eq("id", q.id).eq("status", q.status);
   }
 
   if (!q.zoho_deal_number) {
@@ -274,32 +355,43 @@ async function sendQuote(supabase: Service, q: Quote): Promise<Partial<Quote>> {
     else errors.push(`Tag not added: ${tagged.message}`);
   }
   if (!q.crm_request_note_added) {
-    const note = await addNote("Deals", dealId, "Agents Hub quote request", requestNote(q, advisor));
+    const note = await addNote("Deals", dealId, "Agents Hub quote request", requestNote(q, advisor, await enteredByOf(supabase, q)));
     if (note.ok) patch.crm_request_note_added = true;
     else errors.push(`Request note not added: ${note.message}`);
   }
 
   // The stage, read again now: it may have changed while the steps above ran.
-  const { data: now } = await supabase.from("hub_quote_requests").select("status, stage_push_pending").eq("id", q.id).single();
-  if (now?.stage_push_pending) {
+  const { data: now } = await supabase.from("hub_quote_requests").select("status, stage_push_pending, stage_push_attempts").eq("id", q.id).single();
+  const stageTries = now?.stage_push_attempts ?? 0;
+  if (now?.stage_push_pending && stageTries >= MAX_SYNC_TRIES) {
+    // Given up until someone presses "Try again": the reason stays in front of the team.
+    errors.push(q.crm_sync_error?.split(" | ").find((part) => part.startsWith("Stage not updated")) ?? `Stage not updated after ${MAX_SYNC_TRIES} tries. Press "Try again" once the cause is fixed.`);
+  } else if (now?.stage_push_pending) {
     const { data: proposal } = await supabase.from("hub_quote_proposals").select("total_price").eq("quote_id", q.id).order("version", { ascending: false }).limit(1).maybeSingle();
-    const pushed = await updateDeal(dealId, { Stage: zohoStage(now.status as QuoteStatus), ...(proposal?.total_price != null ? { Amount: proposal.total_price } : {}) });
+    // A version with options has no total of its own: the Amount is then the total of the option the advisor accepted.
+    const { data: chosen } = q.accepted_option_id ? await supabase.from("hub_quote_proposal_options").select("total_price").eq("id", q.accepted_option_id).maybeSingle() : { data: null };
+    const amount = bookingAmount(proposal?.total_price, chosen?.total_price);
+    const pushed = await updateDeal(dealId, { Stage: zohoStage(now.status as QuoteStatus), ...(amount != null ? { Amount: amount } : {}) });
     // Cleared only if the stage is still the one sent: a newer change stays owed.
-    if (pushed.ok) await supabase.from("hub_quote_requests").update({ stage_push_pending: false, zoho_checked_at: new Date().toISOString() }).eq("id", q.id).eq("status", now.status);
-    else errors.push(`Stage not updated: ${pushed.message}`);
+    if (pushed.ok) await supabase.from("hub_quote_requests").update({ stage_push_pending: false, stage_push_attempts: 0, zoho_checked_at: new Date().toISOString() }).eq("id", q.id).eq("status", now.status);
+    else {
+      // Counted against the stage that was sent; a newer stage starts its own count (the database resets it).
+      await supabase.from("hub_quote_requests").update({ stage_push_attempts: stageTries + 1 }).eq("id", q.id).eq("status", now.status);
+      errors.push(`Stage not updated (try ${stageTries + 1} of ${MAX_SYNC_TRIES}): ${pushed.message}`);
+    }
   }
 
   const { data: messages } = await supabase
     .from("hub_quote_messages")
-    .select("id, body, from_staff, sender:profiles(full_name)")
+    .select("id, body, from_staff, via_email, sender_name, sender:profiles(full_name)")
     .eq("quote_id", q.id)
     .eq("kind", "message")
     .eq("crm_note_added", false)
     .order("id")
     .limit(20);
   for (const m of messages ?? []) {
-    const who = m.from_staff ? `TravelXM (${m.sender?.full_name || "team"})` : advisor.full_name || advisor.email;
-    const note = await addNote("Deals", dealId, `Hub message from ${who}`.slice(0, 120), m.body);
+    const who = m.from_staff ? `TravelXM (${m.sender?.full_name || "team"})` : m.sender_name || advisor.full_name || advisor.email;
+    const note = await addNote("Deals", dealId, `${m.via_email ? "Email" : "Hub message"} from ${who}`.slice(0, 120), m.body);
     if (!note.ok) {
       errors.push(`Message not copied: ${note.message}`);
       break;
@@ -307,18 +399,36 @@ async function sendQuote(supabase: Service, q: Quote): Promise<Partial<Quote>> {
     await supabase.from("hub_quote_messages").update({ crm_note_added: true }).eq("id", m.id);
   }
 
+  // Facts the Booking has no field for (the option chosen, payments, why a request was closed), each as a note.
+  const { data: facts } = await supabase.from("hub_quote_crm_notes").select("id, title, body").eq("quote_id", q.id).eq("added", false).order("id").limit(20);
+  for (const n of facts ?? []) {
+    const note = await addNote("Deals", dealId, n.title.slice(0, 120), n.body);
+    if (!note.ok) {
+      errors.push(`Note not copied: ${note.message}`);
+      break;
+    }
+    await supabase.from("hub_quote_crm_notes").update({ added: true }).eq("id", n.id);
+  }
+
   return { ...patch, crm_sync_error: errors.length ? errors.join(" | ").slice(0, 1000) : null };
 }
 
-/** Requests that still owe Zoho something: no Booking yet, a stage to send, or messages to copy. For the cron. */
+/**
+ * Requests that still owe Zoho something: no Booking yet, a stage to send, or
+ * messages to copy. For the cron. The database picks them (hub_quote_sync_queue):
+ * only requests that can be worked on now, least recently tried first, so one
+ * that keeps failing, gave up, or belongs to a team account never holds back
+ * the others.
+ */
 export async function syncPendingQuotes(limit = 25): Promise<number> {
   if (!zohoConfigured()) return 0;
   const supabase = createServiceClient();
-  const [{ data: owed }, { data: unsent }] = await Promise.all([
-    supabase.from("hub_quote_requests").select("id").or("and(zoho_deal_id.is.null,crm_attempts.lt.8),stage_push_pending.eq.true").order("id").limit(limit),
-    supabase.from("hub_quote_messages").select("quote_id").eq("kind", "message").eq("crm_note_added", false).order("id").limit(limit * 4),
-  ]);
-  const ids = [...new Set([...(owed ?? []).map((r) => r.id), ...(unsent ?? []).map((r) => r.quote_id)])].slice(0, limit);
+  const { data, error } = await supabase.rpc("hub_quote_sync_queue", { p_limit: limit });
+  if (error) {
+    console.error("syncPendingQuotes", error.message);
+    return 0;
+  }
+  const ids = (data ?? []).slice(0, limit);
   for (const id of ids) await syncQuote(id);
   return ids.length;
 }
@@ -330,11 +440,14 @@ async function applyDeals(supabase: Service, quotes: Pick<Quote, "id" | "status"
   const byDeal = new Map(quotes.filter((q) => q.zoho_deal_id).map((q) => [q.zoho_deal_id!, q]));
   if (!byDeal.size) return out;
   const read = await getDeals([...byDeal.keys()]);
+  // Zoho could not be reached: nothing is known, so nothing is marked.
   if (!read.ok) return out;
   const checkedAt = new Date().toISOString();
+  const found = new Set<string>();
   for (const deal of read.data) {
     const q = byDeal.get(deal.id);
     if (!q) continue;
+    found.add(deal.id);
     out.checked++;
     const status = statusFromZoho(deal.stage);
     if (status && isQuoteStatus(q.status) && status !== q.status) {
@@ -343,9 +456,14 @@ async function applyDeals(supabase: Service, quotes: Pick<Quote, "id" | "status"
     }
     await supabase
       .from("hub_quote_requests")
-      .update({ zoho_checked_at: checkedAt, ...(deal.number && deal.number !== q.zoho_deal_number ? { zoho_deal_number: deal.number } : {}), ...(deal.name && deal.name !== q.zoho_deal_name ? { zoho_deal_name: deal.name } : {}) })
+      .update({ zoho_checked_at: checkedAt, zoho_missing_checks: 0, ...(deal.number && deal.number !== q.zoho_deal_number ? { zoho_deal_number: deal.number } : {}), ...(deal.name && deal.name !== q.zoho_deal_name ? { zoho_deal_name: deal.name } : {}) })
       .eq("id", q.id);
   }
+  // Zoho answered and left these out: the Booking was deleted there. They are
+  // marked as checked too, so they do not stay first in line; after three
+  // checks in a row the request says so to the team and is no longer asked about.
+  const missing = [...byDeal.entries()].filter(([dealId]) => !found.has(dealId)).map(([, q]) => q.id);
+  if (missing.length) await supabase.rpc("hub_quote_mark_crm_missing", { p_quotes: missing });
   return out;
 }
 
@@ -366,6 +484,7 @@ export async function pullQuoteStages(limit = 100): Promise<Pulled> {
       .from("hub_quote_requests")
       .select(PULL_FIELDS)
       .not("zoho_deal_id", "is", null)
+      .is("zoho_gone_at", null)
       .eq("stage_push_pending", false)
       .or(`status.not.in.(completed,lost,cancelled),status_changed_at.gt.${monthAgo}`)
       .order("zoho_checked_at", { ascending: true, nullsFirst: true })
@@ -386,8 +505,8 @@ export async function refreshQuoteFromCrm(quoteId: number): Promise<void> {
   if (!zohoConfigured()) return;
   try {
     const supabase = createServiceClient();
-    const { data: q } = await supabase.from("hub_quote_requests").select(`${PULL_FIELDS}, stage_push_pending, zoho_checked_at`).eq("id", quoteId).maybeSingle();
-    if (!q?.zoho_deal_id || q.stage_push_pending) return;
+    const { data: q } = await supabase.from("hub_quote_requests").select(`${PULL_FIELDS}, stage_push_pending, zoho_checked_at, zoho_gone_at`).eq("id", quoteId).maybeSingle();
+    if (!q?.zoho_deal_id || q.stage_push_pending || q.zoho_gone_at) return;
     if (q.zoho_checked_at && Date.now() - new Date(q.zoho_checked_at).getTime() < FRESH_MS) return;
     const out = await applyDeals(supabase, [q]);
     if (out.changed) await flushOutbox({ kind: "quote" });
@@ -398,5 +517,7 @@ export async function refreshQuoteFromCrm(quoteId: number): Promise<void> {
 
 /** After any change to a request: tell Zoho, then send the emails the change queued. */
 export async function afterQuoteChange(quoteId: number): Promise<void> {
-  await Promise.all([syncQuote(quoteId), flushOutbox({ kind: "quote" })]);
+  // In this order: the first email of a request carries its Booking number, which the first line brings.
+  await syncQuote(quoteId);
+  await flushOutbox({ kind: "quote" });
 }

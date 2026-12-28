@@ -51,6 +51,9 @@ const nextConfig: NextConfig = {
       { source: "/masterclasses", destination: "/courses?category=masterclasses", permanent: true },
       { source: "/masterclasses/:slug", destination: "/courses/:slug", permanent: true },
       { source: "/pdf-optimizer", destination: "/tools/pdf-optimizer", permanent: true },
+      // The Thanksgiving 2026 gift page is closed. Its links, still in inboxes, open Home (or Login when signed out).
+      { source: "/thanksgiving", destination: "/dashboard", permanent: false },
+      { source: "/thanksgiving/:path*", destination: "/dashboard", permanent: false },
     ];
   },
   async headers() {

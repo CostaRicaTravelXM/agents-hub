@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { adminClient } from "./admin-client";
-import { PASSWORD, signIn } from "./helpers";
+import { deleteFromMore, openFold, PASSWORD, signIn } from "./helpers";
 
 test.describe("roles and permissions", () => {
   test("content managers do not see Roles", async ({ page }) => {
@@ -10,7 +10,7 @@ test.describe("roles and permissions", () => {
     await expect(nav.getByRole("link", { name: "Courses", exact: true })).toBeVisible();
     await expect(nav.getByRole("link", { name: "Roles", exact: true })).toHaveCount(0);
     await page.goto("/admin/roles");
-    await expect(page).toHaveURL(/\/admin$/);
+    await expect(page).toHaveURL(/\/admin\/my-day$/);
   });
 
   test("an admin creates a role, gives it to someone, and that person gets exactly that", async ({ page, browser }) => {
@@ -29,8 +29,7 @@ test.describe("roles and permissions", () => {
 
     try {
       await signIn(page, "admin@travelxm.test");
-      await page.goto("/admin");
-      await page.getByRole("navigation", { name: "Admin" }).getByRole("link", { name: "Roles", exact: true }).click();
+      await page.goto("/admin/roles");
       await expect(page.getByRole("heading", { name: "Roles", level: 1 })).toBeVisible();
 
       // Admin is shown but locked.
@@ -56,14 +55,15 @@ test.describe("roles and permissions", () => {
 
       // Give it to the new person from their page.
       await page.goto(`/admin/agents/${userId}`);
+      await openFold(page, "What they can do");
       await page.getByLabel("Role").selectOption({ label: `${roleName} (Books, Links)` });
       await expect(page.getByText("Role updated")).toBeVisible();
 
       // The role now lists them and cannot be deleted while they hold it.
       await page.goto(roleUrl);
       await expect(page.getByRole("heading", { name: "People with this role (1)" })).toBeVisible();
-      await expect(page.getByText("1 person holds this role.")).toBeVisible();
-      await expect(page.getByRole("button", { name: "Delete role" })).toHaveCount(0);
+      await expect(page.getByText("Give them another role before you delete this one.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
 
       // The team page shows the role by name.
       await page.goto("/admin/team");
@@ -83,6 +83,7 @@ test.describe("roles and permissions", () => {
       }
       await expect(member.getByText("Your role can view this page but not change it.")).toBeVisible();
       await expect(member.getByRole("link", { name: "New book" })).toHaveCount(0);
+      await expect(member.getByRole("button", { name: "Drag to reorder" })).toHaveCount(0);
 
       await member.goto("/admin/books/new");
       await expect(member).toHaveURL(/\/admin\/books$/);
@@ -96,22 +97,22 @@ test.describe("roles and permissions", () => {
       await member.goto("/admin/books");
       await member.getByRole("link", { name: /Costa Rica Golf Magazine/ }).click();
       await expect(member.getByLabel("Title")).toBeDisabled();
-      await expect(member.getByRole("button", { name: "Delete" })).toHaveCount(0);
+      await expect(member.getByRole("button", { name: "More", exact: true })).toHaveCount(0);
 
       // Links: edit yes, add and delete no.
       await member.goto("/admin/links");
       await expect(member.getByRole("button", { name: /^Edit / }).first()).toBeVisible();
       await expect(member.getByRole("button", { name: "New link" })).toBeHidden();
-      await expect(member.getByRole("button", { name: /^Delete / })).toHaveCount(0);
+      await expect(member.getByRole("button", { name: /^More: / })).toHaveCount(0);
       await context.close();
 
       // Back to Travel agent: the role is free again and can be deleted.
       await page.goto(`/admin/agents/${userId}`);
+      await openFold(page, "What they can do");
       await page.getByLabel("Role").selectOption("agent");
       await expect(page.getByText("Role updated")).toBeVisible();
       await page.goto(roleUrl);
-      await page.getByRole("button", { name: "Delete role" }).click();
-      await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await deleteFromMore(page, "Delete this role");
       await expect(page).toHaveURL(/\/admin\/roles$/);
       await expect(page.getByRole("link", { name: roleName })).toHaveCount(0);
     } finally {

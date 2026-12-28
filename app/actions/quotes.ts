@@ -8,44 +8,11 @@ import { createClient } from "@/lib/supabase/server";
 import { can, getViewer, isStaff } from "@/lib/auth";
 import { fail, type Result } from "@/lib/actions";
 import { queueStaffMailboxes } from "@/lib/hub/email-outbox";
-import { isUploadKey } from "@/lib/media";
-import { objectSize } from "@/lib/storage";
+import { holdQuoteAction, quoteArgs } from "@/lib/hub/quote-hold";
 import { afterQuoteChange } from "@/lib/hub/quote-sync";
-import { QUOTE_STATUSES, TRIP_PURPOSES, defaultQuoteTitle } from "@/lib/hub/quote-stages";
+import { ISO_DATE, requestSchema, type ProposalInput, tripMobileSchema } from "@/lib/hub/quote-request";
+import { QUOTE_STATUSES, TRIP_PURPOSES, defaultQuoteTitle, quoteRequestDetails } from "@/lib/hub/quote-stages";
 import type { FormState } from "@/app/actions/auth";
-
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
-const optionalText = (max: number) => z.string().trim().max(max, `Keep this under ${max} characters`).optional().transform((v) => v || null);
-const optionalDate = z.string().trim().optional().transform((v) => v || null).refine((v) => v === null || (ISO_DATE.test(v) && !Number.isNaN(Date.parse(v))), "Choose a date");
-const count = (min: number, max: number, message: string) => z.coerce.number({ message }).int(message).min(min, message).max(max, message);
-
-const requestSchema = z
-  .object({
-    client_key: z.string().uuid(),
-    title: optionalText(120),
-    destination: z.string().trim().max(120).optional().transform((v) => v || "Costa Rica"),
-    start_date: optionalDate,
-    end_date: optionalDate,
-    flexible_dates: z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean()),
-    adults: count(1, 200, "Enter how many adults travel"),
-    children: z.preprocess((v) => (v === "" || v === undefined ? 0 : v), count(0, 200, "Enter a number, or leave it empty")),
-    budget_per_person: z.preprocess((v) => (v === "" || v === undefined ? null : v), z.coerce.number({ message: "Enter an amount in US dollars, digits only" }).min(0).max(1_000_000).nullable()),
-    departure_city: optionalText(120),
-    purpose: optionalText(80),
-    rooms: z.preprocess((v) => (v === "" || v === undefined ? null : v), count(1, 100, "Enter a number of rooms").nullable()),
-    interests: optionalText(2000),
-    notes: optionalText(4000),
-    source_kind: z.enum(["offer", "fam_trip"]).optional(),
-    source_slug: z.string().trim().max(160).regex(/^[a-z0-9-]*$/).optional(),
-    source_title: optionalText(200),
-  })
-  .superRefine((v, ctx) => {
-    const today = new Date().toISOString().slice(0, 10);
-    if (v.start_date && v.start_date < today) ctx.addIssue({ code: "custom", path: ["start_date"], message: "Choose a date from today on" });
-    if (v.start_date && v.end_date && v.end_date < v.start_date) ctx.addIssue({ code: "custom", path: ["end_date"], message: "The return date is before the start date" });
-    if (v.end_date && !v.start_date) ctx.addIssue({ code: "custom", path: ["start_date"], message: "Add the start date too" });
-    if (!v.start_date && !v.notes) ctx.addIssue({ code: "custom", path: ["notes"], message: "With no dates yet, tell us roughly when and what your client is looking for" });
-  });
 
 function fieldErrors(e: z.ZodError) {
   const out: Record<string, string> = {};
@@ -69,10 +36,12 @@ export async function createQuote(_prev: FormState, formData: FormData): Promise
   const { data, error } = await supabase.rpc("create_hub_quote", { p: { ...v, title }, p_client_key: client_key });
   if (error || !data) {
     if (error?.code === "42501") redirect("/profile/complete?next=/quotes/new");
-    return { error: "Your request was not sent. Nothing was lost: please try again." };
+    // P0001: the database said why in plain words (the daily limit).
+    return { error: error?.code === "P0001" ? error.message : "Your request was not sent. Nothing was lost: please try again." };
   }
   after(async () => {
-    await queueStaffMailboxes(data, "New quote request", `${viewer.profile.full_name || viewer.email} asked for a quote: ${data.title}.`);
+    // "once": the same form sent twice (a double click, a retry) is one request and one email to the team.
+    await queueStaffMailboxes(data, "New quote request", `${viewer.profile.full_name || viewer.email} asked for a quote: ${data.title}.`, { once: "new-request", details: quoteRequestDetails(data) });
     await afterQuoteChange(data.id);
   });
   revalidatePath("/quotes");
@@ -88,20 +57,26 @@ function refreshQuote(id: number) {
   revalidatePath("/admin/quotes");
 }
 
-/** A message in the thread, from the advisor or from the team. */
-export async function postQuoteMessage(quoteId: number, body: string): Promise<Result> {
+/** A message in the thread. The advisor's arrives at once; the team's waits its few minutes to undo, or until `sendAt`. */
+export async function postQuoteMessage(quoteId: number, body: string, sendAt?: string | null): Promise<Result> {
   try {
     const viewer = await getViewer();
     if (!viewer) return { ok: false, error: "Sign in again to send your message." };
     const id = idSchema.parse(quoteId);
     const text = z.string().trim().min(1, "Write a message first").max(4000, "Keep the message under 4,000 characters").parse(body);
     const supabase = await createClient();
+    if (isStaff(viewer.profile) && can(viewer, "quotes", "update")) {
+      const { data: own } = await supabase.from("hub_quote_requests").select("id").eq("id", id).eq("agent_id", viewer.id).maybeSingle();
+      // On their own request a team member writes as the advisor, below.
+      if (!own) return await holdQuoteAction(supabase, id, "message", { body: text }, sendAt);
+    }
     const { data: message, error } = await supabase.rpc("hub_quote_post_message", { p_quote: id, p_body: text });
     if (error) throw error;
     after(async () => {
       if (!message.from_staff) {
-        const { data: q } = await supabase.from("hub_quote_requests").select("id, title, zoho_deal_number").eq("id", id).maybeSingle();
-        if (q) await queueStaffMailboxes(q, "New message on a quote", text);
+        const { data: q } = await supabase.from("hub_quote_requests").select("*").eq("id", id).maybeSingle();
+        // The trip goes with every email to the team, so nobody has to open the Hub to know which request it is.
+        if (q) await queueStaffMailboxes(q, "New message on a quote", text, { details: quoteRequestDetails(q) });
       }
       await afterQuoteChange(id);
     });
@@ -112,21 +87,18 @@ export async function postQuoteMessage(quoteId: number, body: string): Promise<R
   }
 }
 
-const ACTION_TITLE = { accept: "Quote accepted", request_changes: "Changes requested", cancel: "Request cancelled" } as const;
-
-/** The advisor's buttons: accept the quote, ask for changes, cancel the request. */
-export async function advisorQuoteAction(quoteId: number, action: keyof typeof ACTION_TITLE, message?: string): Promise<Result> {
+/** The advisor asks for changes. Accepting and cancelling are in quote-life.ts. */
+export async function requestQuoteChanges(quoteId: number, message?: string): Promise<Result> {
   try {
     const viewer = await getViewer();
     if (!viewer) return { ok: false, error: "Sign in again to continue." };
     const id = idSchema.parse(quoteId);
-    if (!(action in ACTION_TITLE)) return { ok: false, error: "Unknown action" };
     const text = z.string().trim().max(4000).optional().parse(message);
     const supabase = await createClient();
-    const { data, error } = await supabase.rpc("hub_quote_advisor_action", { p_quote: id, p_action: action, ...(text ? { p_message: text } : {}) });
+    const { data, error } = await supabase.rpc("hub_quote_advisor_action", { p_quote: id, p_action: "request_changes", ...(text ? { p_message: text } : {}) });
     if (error) throw error;
     after(async () => {
-      await queueStaffMailboxes(data, ACTION_TITLE[action], text || data.title);
+      await queueStaffMailboxes(data, "Changes requested", text || data.title, { details: quoteRequestDetails(data) });
       await afterQuoteChange(id);
     });
     refreshQuote(id);
@@ -147,66 +119,40 @@ export async function setQuoteStatus(quoteId: number, status: string): Promise<R
     const supabase = await staff();
     const id = idSchema.parse(quoteId);
     const next = z.enum(QUOTE_STATUSES).parse(status);
-    const { error } = await supabase.rpc("hub_quote_staff_set_status", { p_quote: id, p_status: next });
-    if (error) throw error;
-    after(() => afterQuoteChange(id));
-    refreshQuote(id);
-    return { ok: true };
+    return await holdQuoteAction(supabase, id, "status", { status: next });
   } catch (e) {
     return fail(e);
   }
 }
 
-const proposalSchema = z
-  .object({
-    url: z
-      .string()
-      .trim()
-      .max(1000)
-      .optional()
-      .transform((v) => v || null)
-      .refine((v) => v === null || /^https:\/\/\S+\.\S+/.test(v), "Paste the full link, starting with https://"),
-    file: z
-      .object({ key: z.string().max(400), name: z.string().trim().min(1).max(260) })
-      .nullable()
-      .optional()
-      .transform((v) => v ?? null)
-      .refine((v) => v === null || isUploadKey("quote", v.key), "Upload the PDF again"),
-    total_price: z.preprocess((v) => (v === "" || v === undefined || v === null ? null : v), z.coerce.number({ message: "Enter the total in US dollars, digits only" }).min(0).max(100_000_000).nullable()),
-    valid_until: z.string().trim().optional().transform((v) => v || null).refine((v) => v === null || ISO_DATE.test(v), "Choose a date"),
-    note: z.string().trim().max(2000, "Keep the note under 2,000 characters").optional().transform((v) => v || null),
-  })
-  .refine((v) => v.url !== null || v.file !== null, { message: "Add the link to the quote, or upload the PDF", path: ["url"] });
-
-export type ProposalInput = { url?: string; file?: { key: string; name: string } | null; total_price?: string; valid_until?: string; note?: string };
-
 /** Sends the quote, as a link (Travefy) or an uploaded PDF, and moves the request to Quote ready. */
-export async function sendQuoteProposal(quoteId: number, input: ProposalInput): Promise<Result> {
+export async function sendQuoteProposal(quoteId: number, input: ProposalInput, sendAt?: string | null): Promise<Result> {
   try {
     const supabase = await staff();
     const id = idSchema.parse(quoteId);
-    const v = proposalSchema.parse(input);
-    // The file must really be in storage: its size is read there, not taken from the browser.
-    const size = v.file ? await objectSize("private", v.file.key) : null;
-    if (v.file && size === null) return { ok: false, error: "The PDF did not finish uploading. Upload it again." };
-    const { error } = await supabase.rpc("hub_quote_send_proposal", {
-      p_quote: id,
-      ...(v.url ? { p_url: v.url } : {}),
-      ...(v.file ? { p_file_path: v.file.key, p_file_name: v.file.name, p_file_size: size! } : {}),
-      ...(v.total_price !== null ? { p_total_price: v.total_price } : {}),
-      ...(v.valid_until ? { p_valid_until: v.valid_until } : {}),
-      ...(v.note ? { p_note: v.note } : {}),
-    });
-    if (error) throw error;
-    after(() => afterQuoteChange(id));
-    refreshQuote(id);
-    return { ok: true };
+    const { kind, args } = await quoteArgs({ kind: "proposal", input });
+    return await holdQuoteAction(supabase, id, kind, args, sendAt);
   } catch (e) {
     return fail(e);
   }
 }
 
-/** "Try again" for a request Zoho CRM does not have yet. */
+/**
+ * Renews the quote: a new valid-until date on the latest version, without
+ * sending a new one. The advisor is told, and can accept again if it had expired.
+ */
+export async function setQuoteValidUntil(quoteId: number, validUntil: string): Promise<Result> {
+  try {
+    const supabase = await staff();
+    const id = idSchema.parse(quoteId);
+    const date = z.string().trim().regex(ISO_DATE, "Choose a date").parse(validUntil);
+    return await holdQuoteAction(supabase, id, "valid_until", { valid_until: date });
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** "Try again" for a request Zoho CRM does not have yet, a stage it refused, or a Booking it could not find. */
 export async function retryQuoteCrm(quoteId: number): Promise<Result> {
   try {
     const supabase = await staff();
@@ -215,6 +161,25 @@ export async function retryQuoteCrm(quoteId: number): Promise<Result> {
     if (error) throw error;
     after(() => afterQuoteChange(id));
     refreshQuote(id);
+    return { ok: true };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** The traveler's mobile while they are in Costa Rica: the advisor's own request, or any for the team. Empty takes it away. */
+export async function saveTripMobile(quoteId: number, mobile: string): Promise<Result> {
+  try {
+    if (!(await getViewer())) return { ok: false, error: "Sign in again to continue." };
+    const id = z.number().int().positive().parse(quoteId);
+    const parsed = tripMobileSchema.safeParse(mobile);
+    if (!parsed.success) return { ok: false, error: parsed.error.issues[0].message };
+    const supabase = await createClient();
+    const { error } = await supabase.rpc("hub_quote_set_trip_mobile", { p_quote: id, p_mobile: parsed.data ?? "" });
+    if (error) throw error;
+    after(() => afterQuoteChange(id));
+    revalidatePath(`/quotes/${id}`);
+    revalidatePath(`/admin/quotes/${id}`);
     return { ok: true };
   } catch (e) {
     return fail(e);

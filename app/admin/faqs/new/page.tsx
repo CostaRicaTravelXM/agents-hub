@@ -18,7 +18,7 @@ export default async function NewFaqPage({ searchParams }: PageProps<"/admin/faq
   const wanted = Array.isArray(sp.category) ? sp.category[0] : sp.category;
   return (
     <>
-      <AdminHeader back={{ href: "/admin/faqs", label: "FAQs" }} title="New question" description="Choose the category, write the question and its answer, then publish." />
+      <AdminHeader back={{ href: "/admin/faqs", label: "FAQs" }} title="New question" description="It starts as a draft: advisors see it when you publish it." />
       {categories.length ? (
         <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
           <FaqForm categories={categories} defaultCategoryId={categories.find((c) => c.slug === wanted)?.id} />

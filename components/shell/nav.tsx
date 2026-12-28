@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ExternalLink, LayoutGrid, UserRound } from "lucide-react";
+import { LayoutGrid, UserRound } from "lucide-react";
 import { HUB_NAV, isMoreActive, isNavActive, type HubNavItem } from "@/components/shell/nav-config";
 import { MoreSheet } from "@/components/shell/more-sheet";
 import { Avatar } from "@/components/shell/user-menu";
@@ -16,16 +16,6 @@ function SidebarLink({ item, active }: { item: HubNavItem; active: boolean }) {
     active ? "bg-ink text-white" : "text-body hover:bg-sunken hover:text-ink",
   );
   const icon = <Icon aria-hidden className={cn("size-5 shrink-0 stroke-[1.75] transition-colors duration-120", active ? "text-white" : "text-muted group-hover:text-ink")} />;
-  if (item.external) {
-    return (
-      <a href={item.href} target="_blank" rel="noopener noreferrer" className={className}>
-        {icon}
-        <span data-nav-label className="min-w-0 flex-1 truncate">{item.label}</span>
-        <ExternalLink aria-hidden className="size-4 shrink-0 stroke-[2] text-muted" />
-        <span className="sr-only">(opens in a new tab)</span>
-      </a>
-    );
-  }
   return (
     <Link href={item.href} aria-current={active ? "page" : undefined} className={className}>
       {icon}
@@ -142,6 +132,8 @@ export function BottomTabs({ showAdmin, name, avatarUrl }: { showAdmin: boolean;
   return (
     <nav
       aria-label="Main"
+      data-tour="main-menu"
+      data-bottom-bar
       className="xm-on-dark fixed inset-x-2 bottom-[calc(12px+env(safe-area-inset-bottom))] z-40 mx-auto max-w-[520px] rounded-pill bg-ink px-1.5 py-2 shadow-raised sm:inset-x-3 lg:hidden"
     >
       {/* The padding above grew by 4px a side, so the row gives 8px back and the bar keeps its height. */}

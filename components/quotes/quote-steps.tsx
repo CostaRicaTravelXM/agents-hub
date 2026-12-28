@@ -3,9 +3,9 @@ import type { QuoteStatus } from "@/lib/hub/quote-stages";
 import { cn } from "@/lib/utils";
 
 /** A titled card on the advisor's quote page: one thing per card, so the page reads top to bottom. */
-export function QuoteSection({ id, title, description, children, className }: { id: string; title: string; description?: string; children: React.ReactNode; className?: string }) {
+export function QuoteSection({ id, title, description, children, className, tour }: { id: string; title: string; description?: string; children: React.ReactNode; className?: string; tour?: string }) {
   return (
-    <section aria-labelledby={id} className={cn("rounded-lg bg-card p-5 shadow-card md:p-6", className)}>
+    <section data-tour={tour} aria-labelledby={id} className={cn("rounded-lg bg-card p-5 shadow-card md:p-6", className)}>
       <h2 id={id} className="font-ui text-[20px] font-semibold text-ink">
         {title}
       </h2>
@@ -20,7 +20,9 @@ export const QUOTE_STEPS = ["Request sent", "Quote ready", "You accept", "Deposi
 const QUOTE_STEPS_DONE = ["Request sent", "Quote ready", "You accepted", "Deposit received", "Booked"] as const;
 
 /** What a step is called: its done name once it is behind us. While changes are being made, the quote on its way is an updated one. */
-function stepLabel(index: number, status: QuoteStatus, isDone: boolean): string {
+function stepLabel(index: number, status: QuoteStatus, isDone: boolean, actor?: string): string {
+  // Read by a person in copy, the third step is the advisor's, by name: "Dana accepts".
+  if (index === 2 && actor) return isDone ? `${actor} accepted` : `${actor} accepts`;
   if (isDone) return QUOTE_STEPS_DONE[index];
   return index === 1 && status === "renegotiating" ? "Updated quote" : QUOTE_STEPS[index];
 }
@@ -55,23 +57,24 @@ export function whoseTurn(status: QuoteStatus): "you" | "travelxm" | "done" {
 /**
  * Where the request is, as five steps. Done steps are green, the one in
  * progress is dark. A phone has no room for five names, so it says in words
- * which step was the last one done and which comes next.
+ * which step was the last one done and which comes next. `children` go under
+ * the steps in the same card; a closed request has no steps, only them.
  */
-export function QuoteSteps({ status }: { status: QuoteStatus }) {
+export function QuoteSteps({ status, actor, children }: { status: QuoteStatus; children?: React.ReactNode; /** The advisor's first name, when the reader is a person in copy and not the advisor. */ actor?: string }) {
   const done = stepsDone(status);
-  if (done === null) return null;
+  if (done === null) return children;
   const finished = done >= QUOTE_STEPS.length;
   const current = Math.min(done, QUOTE_STEPS.length - 1);
   return (
-    <div className="rounded-lg bg-card p-5 shadow-card md:p-6">
+    <div data-tour="quote-steps" className="rounded-lg bg-card p-5 shadow-card md:p-6">
       <p className="font-ui text-[16px] font-semibold text-ink sm:sr-only">
-        {finished ? "All five steps are done" : `Step ${done} of ${QUOTE_STEPS.length} done: ${stepLabel(done - 1, status, true)}`}
-        {finished ? null : <span className="mt-0.5 block font-sans text-[15px] font-normal text-body">Next: {stepLabel(current, status, false)}</span>}
+        {finished ? "All five steps are done" : `Step ${done} of ${QUOTE_STEPS.length} done: ${stepLabel(done - 1, status, true, actor)}`}
+        {finished ? null : <span className="mt-0.5 block font-sans text-[15px] font-normal text-body">Next: {stepLabel(current, status, false, actor)}</span>}
       </p>
       <ol className="mt-3 grid grid-cols-5 gap-2 sm:mt-0 sm:gap-3">
         {QUOTE_STEPS.map((step, i) => {
           const isDone = i < done;
-          const label = stepLabel(i, status, isDone);
+          const label = stepLabel(i, status, isDone, actor);
           const isCurrent = !finished && i === current;
           return (
             <li key={step} aria-current={isCurrent ? "step" : undefined} className="min-w-0">
@@ -93,6 +96,7 @@ export function QuoteSteps({ status }: { status: QuoteStatus }) {
           );
         })}
       </ol>
+      {children ? <div className="mt-5">{children}</div> : null}
     </div>
   );
 }

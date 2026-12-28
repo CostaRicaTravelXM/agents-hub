@@ -15,7 +15,7 @@ export default async function NewEssentialPage() {
   const nextOrder = Math.max(-1, ...(data ?? []).map((o) => o.sort_order)) + 1;
   return (
     <>
-      <AdminHeader back={{ href: "/admin/travel-essentials", label: "Travel Essentials" }} title="New collection" description="Write the guide, add a cover and the Amazon list link, then publish." />
+      <AdminHeader back={{ href: "/admin/travel-essentials", label: "Travel Essentials" }} title="New collection" description="It starts as a draft: advisors see it when you publish it." />
       <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
         <EssentialForm others={others} nextOrder={nextOrder} />
       </div>

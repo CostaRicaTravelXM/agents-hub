@@ -93,6 +93,7 @@ export function Dropzone({
       <button
         type="button"
         onClick={() => input.current?.click()}
+        data-tour="tool-drop"
         className={cn(
           "flex w-full flex-col items-center gap-3 rounded-lg border-2 border-dashed px-6 text-center transition-colors duration-120 ease-standard",
           compact ? "py-6" : "py-14 md:py-20",
@@ -105,7 +106,7 @@ export function Dropzone({
         <span className={compact ? "font-ui text-[17px] font-semibold text-ink" : "xm-subtitle-sm"}>
           {dragging ? (multiple ? "Drop them anywhere" : "Drop it anywhere") : compact ? compactTitle : title}
         </span>
-        {compact ? null : <span className="max-w-md text-[15px] text-muted">{hint}</span>}
+        {compact ? null : <span data-tour="tool-hint" className="max-w-md text-[15px] text-muted">{hint}</span>}
       </button>
     </>
   );

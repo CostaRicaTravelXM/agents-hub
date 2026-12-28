@@ -17,22 +17,24 @@ function scaleFor(width: number) {
 
 // The whole PDF stays in memory for a few minutes while a reader turns pages,
 // so neighbouring pages do not download it again.
-const pdfCache = new Map<string, { bytes: Uint8Array; expires: number }>();
+const pdfCache = new Map<string, { bytes: Promise<Uint8Array | null>; expires: number }>();
 const PDF_TTL_MS = 5 * 60_000;
 const PDF_CACHE_MAX = 3;
 
+/** Shared by everyone who asks while it is still on its way: a new book opened by many is downloaded once. */
 async function loadPdf(book: Pick<Book, "id" | "file_key" | "file_version">): Promise<Uint8Array | null> {
   if (!book.file_key) return null;
   const cacheKey = `${book.id}:${book.file_version}`;
   const hit = pdfCache.get(cacheKey);
   if (hit && hit.expires > Date.now()) return hit.bytes;
-  const bytes = await getObjectBytes("private", book.file_key);
-  if (!bytes) return null;
   if (pdfCache.size >= PDF_CACHE_MAX) {
     const oldest = [...pdfCache.entries()].sort((a, b) => a[1].expires - b[1].expires)[0];
     if (oldest) pdfCache.delete(oldest[0]);
   }
+  const bytes = getObjectBytes("private", book.file_key);
   pdfCache.set(cacheKey, { bytes, expires: Date.now() + PDF_TTL_MS });
+  const forget = () => pdfCache.get(cacheKey)?.bytes === bytes && pdfCache.delete(cacheKey);
+  bytes.then((b) => b ?? forget(), forget);
   return bytes;
 }
 
@@ -62,6 +64,9 @@ export async function inspectBook(book: Pick<Book, "id" | "file_key" | "file_ver
   return inspectPdf(bytes);
 }
 
+// One page at a time in each server: every render holds a copy of the whole PDF.
+let queue: Promise<unknown> = Promise.resolve();
+
 /**
  * The WebP for one page, rendered on first request and kept in the private
  * bucket for every later reader.
@@ -74,6 +79,16 @@ export async function renderBookPage(
   const key = pageImageKey(book, page, width);
   const cached = await getObjectBytes("private", key);
   if (cached) return cached;
+  const turn = queue.then(() => renderPage(book, page, width));
+  queue = turn.catch(() => null);
+  return turn;
+}
+
+async function renderPage(book: Pick<Book, "id" | "file_key" | "file_version">, page: number, width: PageWidth): Promise<Uint8Array | null> {
+  const key = pageImageKey(book, page, width);
+  // Someone ahead in the line may have asked for this same page.
+  const done = await getObjectBytes("private", key);
+  if (done) return done;
 
   const bytes = await loadPdf(book);
   if (!bytes) return null;

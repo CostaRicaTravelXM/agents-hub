@@ -149,7 +149,10 @@ export default async function EssentialPage({ params }: PageProps<"/travel-essen
               productCount: p.productCount,
             }))}
           />
-          <div className="mt-10 border-t border-line pt-6">{amazonLine}</div>
+          <div className="mt-10 border-t border-line pt-6">
+            {guide.sections.some((s) => s.products.some((p) => p.image_url)) ? <p className="mb-2 text-[15px] leading-[1.55] text-muted">Product pictures and names are from Amazon.</p> : null}
+            {amazonLine}
+          </div>
         </DetailLayout>
         {url ? (
           <StickyCta className="xm-bar-in">

@@ -15,8 +15,14 @@ import {
   updatePassword,
   type FormState,
 } from "@/app/actions/auth";
+import { ActionForm } from "@/components/action-form";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, keepValues } from "@/components/ui/form";
+import { TurnstileBox } from "@/components/turnstile";
+import { HostAgencyInput } from "@/components/host-agency-input";
+import { HOST_OPTIONS, HOST_QUESTION, isHostAnswer, type HostAnswer } from "@/lib/hub/intake";
+import { keepPage } from "@/lib/keep-page";
+import { cn } from "@/lib/utils";
 
 export function FormError({ state }: { state: FormState }) {
   if (!state?.error) return null;
@@ -53,18 +59,27 @@ export function SentNotice({
 
 const inboxTip = "Not there after a few minutes? Look in your spam or promotions folder.";
 
-/** Agency (optional) with the "I work on my own" box that clears and disables it. */
+/** Shown on every way of creating an account: password, email link, Google and the "finish your account" page. */
+export function ConsentNote({ className }: { className?: string }) {
+  return (
+    <p className={cn("text-[15px] text-muted", className)}>
+      By creating an account you agree to receive emails from TravelXM about courses, trips and offers for advisors.
+    </p>
+  );
+}
+
+/** The profile page: business name (optional) with the "I work on my own" box that clears and disables it. */
 export function AgencyFields({ company, isIndependent, error }: { company?: string | null; isIndependent?: boolean; error?: string }) {
   const [independent, setIndependent] = useState(Boolean(isIndependent));
   const [value, setValue] = useState(company ?? "");
   return (
     <div className="space-y-3">
       <Field
-        label="Agency or company"
+        label="Your business name"
         htmlFor="company"
         error={error}
         optional
-        hint={independent ? "Not needed: you told us you work on your own." : "The agency you book through, if you have one."}
+        hint={independent ? "Not needed: you told us you work on your own." : BUSINESS_NAME_HINT}
       >
         <Input
           id="company"
@@ -92,6 +107,79 @@ export function AgencyFields({ company, isIndependent, error }: { company?: stri
   );
 }
 
+const BUSINESS_NAME_HINT = "Your own business, not your host agency. If you trade under your own name, write that.";
+
+/** What sign-up already knows about the host agency question, to start the form with. */
+export type HostDefaults = { answer?: string | null; hostAgency?: string | null };
+
+/**
+ * Sign-up: "Do you book through a host agency?" (Yes / No / Not sure), the host
+ * agency's name when the answer is yes, and the advisor's own business name.
+ * Replaces the old "Agency or company" box and its "solo or independent" tick,
+ * which people who book through a host filled in with the host's name.
+ */
+export function HostFields({
+  company,
+  host,
+  keepIndependent,
+  errors,
+}: {
+  company?: string | null;
+  host?: HostDefaults;
+  /** The profile already says "I work on my own": kept unless a business name is typed here. */
+  keepIndependent?: boolean;
+  errors: Record<string, string>;
+}) {
+  const [answer, setAnswer] = useState<HostAnswer | "">(isHostAnswer(host?.answer) ? host.answer : "");
+  const [hostAgency, setHostAgency] = useState(host?.hostAgency ?? "");
+  const error = answer ? undefined : errors.host_answer;
+  return (
+    <div className="space-y-5">
+      <fieldset className="space-y-2" aria-invalid={!!error} aria-describedby={error ? "host_answer-error" : undefined}>
+        <legend className="block font-ui text-[15px] font-semibold text-ink">{HOST_QUESTION}</legend>
+        <div className="space-y-2">
+          {HOST_OPTIONS.map((o) => (
+            <label
+              key={o.value}
+              className="flex min-h-12 cursor-pointer items-start gap-3 rounded-md border border-control bg-card px-4 py-3 has-checked:border-ink has-checked:shadow-[0_0_0_1px_var(--xm-ink)]"
+            >
+              <input
+                type="radio"
+                name="host_answer"
+                value={o.value}
+                checked={answer === o.value}
+                onChange={() => setAnswer(o.value)}
+                aria-describedby={`host_answer-${o.value}`}
+                className="mt-0.5 size-5 shrink-0 accent-primary"
+              />
+              <span className="min-w-0">
+                <span className="block font-ui text-[16px] font-semibold text-ink">{o.label}</span>
+                <span id={`host_answer-${o.value}`} className="block text-[15px] text-muted">
+                  {o.explain}
+                </span>
+              </span>
+            </label>
+          ))}
+        </div>
+        {error ? (
+          <p id="host_answer-error" className="text-[15px] text-danger" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </fieldset>
+      {answer === "yes" ? (
+        <Field label="Your host agency’s name" htmlFor="host_agency" error={errors.host_agency} hint="Start typing and pick it from the list. Not there? Type its full name.">
+          <HostAgencyInput id="host_agency" name="host_agency" value={hostAgency} onChange={setHostAgency} invalid={!!errors.host_agency} />
+        </Field>
+      ) : null}
+      <Field label="Your business name" htmlFor="company" error={errors.company} optional hint={BUSINESS_NAME_HINT}>
+        <Input id="company" name="company" defaultValue={company ?? ""} autoComplete="organization" maxLength={160} aria-invalid={!!errors.company} />
+      </Field>
+      {keepIndependent ? <input type="hidden" name="is_independent" value="on" /> : null}
+    </div>
+  );
+}
+
 function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   const [show, setShow] = useState(false);
   return (
@@ -109,9 +197,9 @@ function PasswordInput(props: React.InputHTMLAttributes<HTMLInputElement>) {
   );
 }
 
-function GoogleButton({ next }: { next?: string }) {
+function GoogleButton({ next, consent }: { next?: string; consent?: boolean }) {
   return (
-    <form action={signInWithGoogle}>
+    <ActionForm action={signInWithGoogle} className={consent ? "space-y-3" : undefined}>
       <input type="hidden" name="next" value={next ?? ""} />
       <Button type="submit" variant="secondary" block size="lg">
         <svg viewBox="0 0 24 24" aria-hidden className="size-5">
@@ -122,7 +210,8 @@ function GoogleButton({ next }: { next?: string }) {
         </svg>
         Continue with Google
       </Button>
-    </form>
+      {consent ? <ConsentNote /> : null}
+    </ActionForm>
   );
 }
 
@@ -135,7 +224,7 @@ function OrDivider() {
 }
 
 function MagicLinkForm({ next, onBack }: { next?: string; onBack: () => void }) {
-  const [state, action, pending] = useActionState(sendMagicLink, undefined);
+  const [state, action, pending] = useActionState(keepPage(sendMagicLink), undefined);
   if (state?.message)
     return (
       <SentNotice message={state.message}>
@@ -160,7 +249,7 @@ function MagicLinkForm({ next, onBack }: { next?: string; onBack: () => void }) 
 }
 
 export function LoginForm({ next, google }: { next?: string; google: boolean }) {
-  const [state, action, pending] = useActionState(signIn, undefined);
+  const [state, action, pending] = useActionState(keepPage(signIn), undefined);
   const [useLink, setUseLink] = useState(false);
   if (useLink) return <MagicLinkForm next={next} onBack={() => setUseLink(false)} />;
   return (
@@ -200,8 +289,8 @@ export function LoginForm({ next, google }: { next?: string; google: boolean }) 
   );
 }
 
-function RegisterWithLinkForm({ next, onBack }: { next?: string; onBack: () => void }) {
-  const [state, action, pending] = useActionState(signUpWithLink, undefined);
+function RegisterWithLinkForm({ next, onBack, turnstileSiteKey }: { next?: string; onBack: () => void; turnstileSiteKey?: string }) {
+  const [state, action, pending] = useActionState(keepPage(signUpWithLink), undefined);
   if (state?.message) return <SentNotice message={state.message} />;
   const fe = state?.fieldErrors ?? {};
   return (
@@ -219,13 +308,15 @@ function RegisterWithLinkForm({ next, onBack }: { next?: string; onBack: () => v
       <Field label="Email" htmlFor="email" error={fe.email}>
         <Input id="email" name="email" type="email" autoComplete="email" inputMode="email" required aria-invalid={!!fe.email} />
       </Field>
-      <AgencyFields error={fe.company} />
+      <HostFields errors={fe} />
+      <TurnstileBox siteKey={turnstileSiteKey} resetOn={state} />
       <Button type="submit" block size="lg" loading={pending}>
         <Send aria-hidden /> Email me a link
       </Button>
       <button type="button" onClick={onBack} className="xm-link block text-[15px]">
         Use a password instead
       </button>
+      <ConsentNote />
     </form>
   );
 }
@@ -236,15 +327,20 @@ export function NameForm({
   lastName,
   company,
   isIndependent,
+  host,
+  more,
   next,
 }: {
   firstName?: string | null;
   lastName?: string | null;
   company?: string | null;
   isIndependent?: boolean;
+  host?: HostDefaults;
+  /** Two short questions follow this form, so its button says "Continue". */
+  more?: boolean;
   next?: string;
 }) {
-  const [state, action, pending] = useActionState(completeAccount, undefined);
+  const [state, action, pending] = useActionState(keepPage(completeAccount), undefined);
   const fe = state?.fieldErrors ?? {};
   return (
     <form action={action} onSubmit={keepValues(action)} className="space-y-5" noValidate>
@@ -258,28 +354,35 @@ export function NameForm({
           <Input id="last_name" name="last_name" defaultValue={lastName ?? ""} autoComplete="family-name" required aria-invalid={!!fe.last_name} />
         </Field>
       </div>
-      <AgencyFields company={company} isIndependent={isIndependent} error={fe.company} />
+      <HostFields company={company} host={host} keepIndependent={isIndependent} errors={fe} />
       <Button type="submit" block size="lg" loading={pending}>
-        Finish creating my account
+        {more ? "Continue" : "Finish creating my account"}
       </Button>
+      <ConsentNote />
     </form>
   );
 }
 
-/** What an advisor already told us on a public campaign page, so they do not type it twice. */
-export type RegisterDefaults = { email?: string; firstName?: string; lastName?: string; company?: string; isIndependent?: boolean };
-
-export function RegisterForm({ next, google, defaults }: { next?: string; google: boolean; defaults?: RegisterDefaults }) {
-  const [state, action, pending] = useActionState(signUp, undefined);
+export function RegisterForm({
+  next,
+  google,
+  turnstileSiteKey,
+}: {
+  next?: string;
+  google: boolean;
+  /** Set: both ways of registering by email run the bot check. */
+  turnstileSiteKey?: string;
+}) {
+  const [state, action, pending] = useActionState(keepPage(signUp), undefined);
   const [useLink, setUseLink] = useState(false);
-  if (useLink) return <RegisterWithLinkForm next={next} onBack={() => setUseLink(false)} />;
+  if (useLink) return <RegisterWithLinkForm next={next} onBack={() => setUseLink(false)} turnstileSiteKey={turnstileSiteKey} />;
   if (state?.message) return <SentNotice message={state.message} />;
   const fe = state?.fieldErrors ?? {};
   return (
     <div className="space-y-6">
       {google ? (
         <>
-          <GoogleButton next={next} />
+          <GoogleButton next={next} consent />
           <OrDivider />
         </>
       ) : null}
@@ -288,35 +391,34 @@ export function RegisterForm({ next, google, defaults }: { next?: string; google
         <FormError state={state} />
         <div className="grid gap-5 sm:grid-cols-2">
           <Field label="First name" htmlFor="first_name" error={fe.first_name}>
-            <Input id="first_name" name="first_name" defaultValue={defaults?.firstName} autoComplete="given-name" required aria-invalid={!!fe.first_name} />
+            <Input id="first_name" name="first_name" autoComplete="given-name" required aria-invalid={!!fe.first_name} />
           </Field>
           <Field label="Last name" htmlFor="last_name" error={fe.last_name}>
-            <Input id="last_name" name="last_name" defaultValue={defaults?.lastName} autoComplete="family-name" required aria-invalid={!!fe.last_name} />
+            <Input id="last_name" name="last_name" autoComplete="family-name" required aria-invalid={!!fe.last_name} />
           </Field>
         </div>
         <Field label="Email" htmlFor="email" error={fe.email}>
-          <Input id="email" name="email" type="email" defaultValue={defaults?.email} autoComplete="email" inputMode="email" required aria-invalid={!!fe.email} />
+          <Input id="email" name="email" type="email" autoComplete="email" inputMode="email" required aria-invalid={!!fe.email} />
         </Field>
         <Field label="Password" htmlFor="password" error={fe.password} hint="At least 8 characters.">
           <PasswordInput id="password" name="password" autoComplete="new-password" required aria-invalid={!!fe.password} />
         </Field>
-        <AgencyFields company={defaults?.company} isIndependent={defaults?.isIndependent} error={fe.company} />
+        <HostFields errors={fe} />
+        <TurnstileBox siteKey={turnstileSiteKey} resetOn={state} />
         <Button type="submit" block size="lg" loading={pending}>
           Create account
         </Button>
         <button type="button" onClick={() => setUseLink(true)} className="xm-link block text-[15px]">
           Use an email link instead of a password
         </button>
-        <p className="text-[15px] text-muted">
-          By creating an account you agree to receive emails from TravelXM about courses, trips and offers for advisors.
-        </p>
+        <ConsentNote />
       </form>
     </div>
   );
 }
 
 export function ForgotForm({ defaultEmail }: { defaultEmail?: string }) {
-  const [state, action, pending] = useActionState(requestPasswordReset, undefined);
+  const [state, action, pending] = useActionState(keepPage(requestPasswordReset), undefined);
   if (state?.message)
     return (
       <SentNotice message={state.message}>
@@ -347,7 +449,7 @@ export function ForgotForm({ defaultEmail }: { defaultEmail?: string }) {
 
 /** Profile: the signed-in agent asks for a reset link at their own address. */
 export function SendMyResetLink({ email }: { email: string }) {
-  const [state, action, pending] = useActionState(sendMyPasswordResetLink, undefined);
+  const [state, action, pending] = useActionState(keepPage(sendMyPasswordResetLink), undefined);
   if (state?.message)
     return (
       <SentNotice message={state.message}>
@@ -358,10 +460,10 @@ export function SendMyResetLink({ email }: { email: string }) {
     <form action={action} className="space-y-4">
       <FormError state={state} />
       <p className="text-[15px] text-body">
-        We will send a link to <span className="font-semibold text-ink">{email}</span>. Open it, then choose your new password.
+        We will send a link to <span className="font-semibold text-ink">{email}</span>. Open it, then choose your password.
       </p>
       <Button type="submit" variant="secondary" size="lg" loading={pending}>
-        <Send aria-hidden /> Email me a reset link
+        <Send aria-hidden /> Email me the password link
       </Button>
     </form>
   );
@@ -369,7 +471,7 @@ export function SendMyResetLink({ email }: { email: string }) {
 
 export function ResetForm() {
   // On success the action redirects to /reset-password?done=1.
-  const [state, action, pending] = useActionState(updatePassword, undefined);
+  const [state, action, pending] = useActionState(keepPage(updatePassword), undefined);
   return (
     <form action={action} onSubmit={keepValues(action)} className="space-y-5" noValidate>
       <FormError state={state} />

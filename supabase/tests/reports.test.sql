@@ -2,7 +2,7 @@
 --   npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(12);
+select plan(17);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, aud, role) values
@@ -55,6 +55,17 @@ select is((select count(*)::int from public.hub_report_schedules where name = 'p
 select lives_ok(
   $$ update public.hub_report_schedules set recipients = '{boss@reports.test,second@reports.test}' where id = '00000000-0000-0000-0000-0000000000e1' $$,
   'and changes who receives one');
+create function pg_temp.since() returns timestamptz language sql as $$ select active_since from public.hub_report_schedules where id = '00000000-0000-0000-0000-0000000000e1' $$;
+select is(pg_temp.since(), null, 'which does not start the report over');
+update public.hub_report_schedules set frequency = 'weekly' where id = '00000000-0000-0000-0000-0000000000e1';
+select is(pg_temp.since(), now(), 'how often it goes out does');
+update public.hub_report_schedules set active_since = null where id = '00000000-0000-0000-0000-0000000000e1';
+update public.hub_report_schedules set weekday = 1 where id = '00000000-0000-0000-0000-0000000000e1';
+select is(pg_temp.since(), now(), 'and so does its day');
+update public.hub_report_schedules set active_since = null, enabled = false where id = '00000000-0000-0000-0000-0000000000e1';
+select is(pg_temp.since(), null, 'switching it off changes nothing');
+update public.hub_report_schedules set enabled = true where id = '00000000-0000-0000-0000-0000000000e1';
+select is(pg_temp.since(), now(), 'switching it back on starts it from that moment');
 select throws_ok(
   $$ insert into public.hub_report_runs (schedule_id, trigger, period_start, period_end, recipients) values
      ('00000000-0000-0000-0000-0000000000e1', 'manual', now(), now(), '{x@reports.test}') $$,

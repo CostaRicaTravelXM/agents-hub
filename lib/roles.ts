@@ -9,17 +9,18 @@ export type RoleRow = {
   description: string | null;
   systemKey: "admin" | "content_manager" | "agent" | null;
   permissions: Permissions;
+  updatedAt: string;
 };
 
 const ORDER = { admin: 0, content_manager: 1, agent: 3 } as const;
 
 /** Every role, built-in first (Admin, Content manager), then custom ones by name, Travel agent last. */
 export async function listRoles(): Promise<RoleRow[]> {
-  const { data, error } = await createServiceClient().from("hub_roles").select("id, name, description, system_key, permissions").order("name");
+  const { data, error } = await createServiceClient().from("hub_roles").select("id, name, description, system_key, permissions, updated_at").order("name");
   if (error) throw error;
   const rank = (k: string | null) => (k ? ORDER[k as keyof typeof ORDER] : 2);
   return (data ?? [])
-    .map((r) => ({ id: r.id, name: r.name, description: r.description, systemKey: r.system_key as RoleRow["systemKey"], permissions: normalizePermissions(r.permissions) }))
+    .map((r) => ({ id: r.id, name: r.name, description: r.description, systemKey: r.system_key as RoleRow["systemKey"], permissions: normalizePermissions(r.permissions), updatedAt: r.updated_at }))
     .sort((a, b) => rank(a.systemKey) - rank(b.systemKey) || a.name.localeCompare(b.name));
 }
 
@@ -39,12 +40,6 @@ export async function resolveRole(value: string): Promise<ResolvedRole | null> {
   if (!data) return null;
   if (data.system_key) return { role: data.system_key as ResolvedRole["role"], hubRoleId: null, label: data.name };
   return { role: "content_manager", hubRoleId: data.id, label: data.name };
-}
-
-/** Role names by id, for lists that show what each person holds. */
-export async function roleNames(): Promise<Map<string, string>> {
-  const { data } = await createServiceClient().from("hub_roles").select("id, name").is("system_key", null);
-  return new Map((data ?? []).map((r) => [r.id, r.name]));
 }
 
 export function roleLabel(p: { role: "agent" | "content_manager" | "admin"; hub_role_id: string | null }, names: Map<string, string>) {

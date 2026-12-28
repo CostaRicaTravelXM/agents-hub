@@ -7,7 +7,7 @@ import { Popover } from "radix-ui";
 import { Bell, Megaphone, MessagesSquare } from "lucide-react";
 import { loadNotifications, markNotificationsRead, type BellItem, type BellState } from "@/app/actions/notifications";
 import { onInsert } from "@/lib/supabase/live";
-import { cn } from "@/lib/utils";
+import { cn, formatDate } from "@/lib/utils";
 
 export function timeAgo(iso: string, now = Date.now()): string {
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
@@ -15,7 +15,7 @@ export function timeAgo(iso: string, now = Date.now()): string {
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
   if (s < 86_400) return `${Math.floor(s / 3600)} h ago`;
   if (s < 7 * 86_400) return `${Math.floor(s / 86_400)} d ago`;
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return formatDate(iso, { month: "short", day: "numeric" });
 }
 
 export function NotificationRow({ item, onOpen }: { item: BellItem; onOpen?: (item: BellItem) => void }) {
@@ -31,6 +31,7 @@ export function NotificationRow({ item, onOpen }: { item: BellItem; onOpen?: (it
         {item.body ? <span className="mt-0.5 line-clamp-2 block text-[15px] leading-snug break-words text-body">{item.body}</span> : null}
         <span className="mt-1 block text-[14px] text-muted">
           {timeAgo(item.created_at)}
+          {item.updates > 1 ? ` · ${item.updates} updates` : null}
           {unread ? <span className="sr-only">, not read yet</span> : null}
         </span>
       </span>
@@ -116,6 +117,7 @@ export function NotificationBell({ userId, initial, className }: { userId: strin
       <Popover.Trigger asChild>
         <button
           type="button"
+          data-tour="bell"
           aria-label={label}
           className={cn(
             "relative grid size-12 place-items-center rounded-pill border border-line bg-card text-ink shadow-card transition-colors duration-120 ease-standard hover:border-ink",

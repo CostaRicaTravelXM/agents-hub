@@ -7,6 +7,8 @@ import { createClient } from "@/lib/supabase/server";
 import { getViewer } from "@/lib/auth";
 import { clearRecoveryGrant, hasRecoveryGrant } from "@/lib/recovery";
 import { safeNext } from "@/lib/utils";
+import { clientIp, passesTurnstile } from "@/lib/hub/limits";
+import { cleanHostAgency, isHostAnswer, needsFirstQuestions } from "@/lib/hub/intake";
 
 export type FormState = { error?: string; fieldErrors?: Record<string, string>; message?: string } | undefined;
 
@@ -48,27 +50,58 @@ export async function signIn(_prev: FormState, formData: FormData): Promise<Form
   redirect(safeNext(parsed.data.next));
 }
 
-/** Agency is optional; ticking "independent" clears it. Checkbox values arrive as "on". */
+/** Supabase Auth (bcrypt) reads only the first 72 characters of a password, so a longer one is refused in plain words. */
+const newPassword = z.string().min(8, "Use at least 8 characters").max(72, "Use 72 characters or fewer");
+
+/**
+ * The advisor's own business name is optional: left blank, their Lead in Zoho gets
+ * the placeholder company until the profile form asks for it (docs/PROFILE.md).
+ * "I work on my own" is no longer asked at sign-up; it is only carried over from a
+ * profile that already says so, and a business name typed here wins over it.
+ */
 const agencyFields = {
   company: z.string().trim().max(160).optional(),
   is_independent: z.preprocess((v) => v === "on" || v === "true" || v === true, z.boolean()),
+  // "Do you book through a host agency?" Checked by hostAnswer() below, for a message in plain words.
+  host_answer: z.string().optional(),
+  host_agency: z.string().trim().max(200).optional(),
 };
 function agency(v: { company?: string; is_independent: boolean }) {
-  return { company: v.is_independent ? null : v.company || null, is_independent: v.is_independent };
+  const independent = v.is_independent && !v.company;
+  return { company: independent ? null : v.company || null, is_independent: independent };
 }
+const NO_HOST_ANSWER = "Choose the answer that fits you. If you are not sure, choose “Not sure”.";
+/** The host agency answer, or null when none of the three was chosen. The name is kept only with "yes". */
+function hostAnswer(v: { host_answer?: string; host_agency?: string }) {
+  if (!isHostAnswer(v.host_answer)) return null;
+  return { host_answer: v.host_answer, host_agency: cleanHostAgency(v.host_answer, v.host_agency) };
+}
+
+/**
+ * Both ways of registering by email send a message to whatever address was typed, so
+ * bots use them to mail strangers. Cloudflare Turnstile (its hidden form field) has
+ * to pass first. Without the keys set the check is skipped.
+ */
+async function looksHuman(formData: FormData) {
+  const token = formData.get("cf-turnstile-response");
+  return passesTurnstile(typeof token === "string" ? token : null, await clientIp());
+}
+const NOT_HUMAN = "We could not confirm you are a person. Wait a few seconds and try again, or reload the page.";
 
 const signUpSchema = z.object({
   first_name: z.string().trim().min(1, "Enter your first name").max(60),
   last_name: z.string().trim().min(1, "Enter your last name").max(60),
   email: z.string().trim().email("Enter a valid email address"),
-  password: z.string().min(8, "Use at least 8 characters"),
+  password: newPassword,
   ...agencyFields,
   next: z.string().optional(),
 });
 
 export async function signUp(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = signUpSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const host = parsed.success ? hostAnswer(parsed.data) : hostAnswer({ host_answer: String(formData.get("host_answer") ?? "") });
+  if (!parsed.success || !host) return { fieldErrors: { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...(host ? {} : { host_answer: NO_HOST_ANSWER }) } };
+  if (!(await looksHuman(formData))) return { error: NOT_HUMAN };
   const { email, password, first_name, last_name, next } = parsed.data;
   const supabase = await createClient();
   const nextPath = safeNext(next);
@@ -76,8 +109,10 @@ export async function signUp(_prev: FormState, formData: FormData): Promise<Form
     email,
     password,
     options: {
-      // Read by the shared handle_new_user() trigger into public.profiles.
-      data: { first_name, last_name, full_name: `${first_name} ${last_name}`, ...agency(parsed.data), hub_signup: true },
+      // Read by the shared handle_new_user() trigger into public.profiles, and by
+      // hub_intake_on_signup() into public.hub_advisor_intake (the host agency answer;
+      // hub_intake marks the account for the two questions after the first sign-in).
+      data: { first_name, last_name, full_name: `${first_name} ${last_name}`, ...agency(parsed.data), ...host, hub_signup: true, hub_intake: true },
       emailRedirectTo: `${await origin()}/auth/confirm?next=${encodeURIComponent(nextPath)}`,
     },
   });
@@ -125,14 +160,16 @@ const signUpWithLinkSchema = z.object({
 /** Registers without a password. An existing account just gets a sign-in link. */
 export async function signUpWithLink(_prev: FormState, formData: FormData): Promise<FormState> {
   const parsed = signUpWithLinkSchema.safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const host = parsed.success ? hostAnswer(parsed.data) : hostAnswer({ host_answer: String(formData.get("host_answer") ?? "") });
+  if (!parsed.success || !host) return { fieldErrors: { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...(host ? {} : { host_answer: NO_HOST_ANSWER }) } };
+  if (!(await looksHuman(formData))) return { error: NOT_HUMAN };
   const { first_name, last_name, email, next } = parsed.data;
   const supabase = await createClient();
   const { error } = await supabase.auth.signInWithOtp({
     email,
     options: {
       shouldCreateUser: true,
-      data: { first_name, last_name, full_name: `${first_name} ${last_name}`, ...agency(parsed.data), hub_signup: true },
+      data: { first_name, last_name, full_name: `${first_name} ${last_name}`, ...agency(parsed.data), ...host, hub_signup: true, hub_intake: true },
       // Must carry a query string: the shared template appends &token_hash=….
       emailRedirectTo: `${await origin()}/auth/confirm?next=${encodeURIComponent(safeNext(next))}`,
     },
@@ -144,20 +181,33 @@ export async function signUpWithLink(_prev: FormState, formData: FormData): Prom
   return { message: `We sent a link to ${email}. Open it to finish creating your account.` };
 }
 
-/** Finishes an account that arrived without a full name or the agency answer (Google, a sign-in link, the Portal). */
+/**
+ * Finishes an account that arrived without a full name or the host agency answer
+ * (Google, a sign-in link, the Portal). A new account then goes on to the two
+ * short questions; everyone else to the page they asked for.
+ */
 export async function completeAccount(_prev: FormState, formData: FormData): Promise<FormState> {
   const viewer = await getViewer();
   if (!viewer) redirect("/login");
   const parsed = signUpWithLinkSchema.omit({ email: true }).safeParse(Object.fromEntries(formData));
-  if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };
+  const host = parsed.success ? hostAnswer(parsed.data) : hostAnswer({ host_answer: String(formData.get("host_answer") ?? "") });
+  if (!parsed.success || !host) return { fieldErrors: { ...(parsed.success ? {} : fieldErrors(parsed.error)), ...(host ? {} : { host_answer: NO_HOST_ANSWER }) } };
   const { first_name, last_name, next } = parsed.data;
   const supabase = await createClient();
+  // The answer first: if the name is saved and this is not, the question would never be asked again.
+  const { data: intake, error: intakeError } = await supabase
+    .from("hub_advisor_intake")
+    .upsert({ user_id: viewer.id, books_through_host: host.host_answer, host_agency: host.host_agency }, { onConflict: "user_id" })
+    .select("first_run, questions_answered_at")
+    .maybeSingle();
+  if (intakeError) return { error: "We could not save your answers. Try again." };
   const { error } = await supabase
     .from("profiles")
     .update({ first_name, last_name, full_name: `${first_name} ${last_name}`, ...agency(parsed.data), hub_onboarded_at: new Date().toISOString() })
     .eq("id", viewer.id);
   if (error) return { error: "We could not save your name. Try again." };
-  redirect(safeNext(next));
+  const to = safeNext(next);
+  redirect(needsFirstQuestions(viewer.profile.role, intake) ? `/welcome?next=${encodeURIComponent(to)}` : to);
 }
 
 export async function signInWithGoogle(formData: FormData) {
@@ -217,7 +267,7 @@ export async function updatePassword(_prev: FormState, formData: FormData): Prom
     return { error: "This reset link has expired. Request a new one to change your password." };
   }
   const schema = z
-    .object({ password: z.string().min(8, "Use at least 8 characters"), confirm: z.string() })
+    .object({ password: newPassword, confirm: z.string() })
     .refine((v) => v.password === v.confirm, { message: "The two passwords are different. Type the same one twice.", path: ["confirm"] });
   const parsed = schema.safeParse(Object.fromEntries(formData));
   if (!parsed.success) return { fieldErrors: fieldErrors(parsed.error) };

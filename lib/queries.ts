@@ -1,3 +1,8 @@
+/**
+ * What the learning pages read. A read that fails throws, so the page says it
+ * could not be loaded and offers "Try again": "nothing here" and "not found"
+ * are only for what is really empty or missing.
+ */
 import "server-only";
 import { cache } from "react";
 import { createClient, createServiceClient } from "@/lib/supabase/server";
@@ -35,14 +40,14 @@ export const getCatalog = cache(async (userId: string, opts: { includeDrafts?: b
   const supabase = await createClient();
   let query = supabase.from("courses").select(COURSE_FIELDS).order("sort_order");
   if (!opts.includeDrafts) query = query.eq("status", "published");
-  const [{ data: courses, error }, { data: enrollments }] = await Promise.all([
-    query,
+  const [{ data: courses }, { data: enrollments }] = await Promise.all([
+    query.throwOnError(),
     supabase
       .from("enrollments")
       .select("course_id, progress_pct, completed_at, last_lesson_id, started_at, last_activity_at, enrolled_at")
-      .eq("user_id", userId),
+      .eq("user_id", userId)
+      .throwOnError(),
   ]);
-  if (error) throw error;
   const byCourse = new Map((enrollments ?? []).map((e) => [e.course_id, e]));
   return (courses ?? []).map((c) => {
     const { modules, lessons, category, ...rest } = c;
@@ -67,8 +72,6 @@ export const getCatalog = cache(async (userId: string, opts: { includeDrafts?: b
   });
 });
 
-export type CourseDetail = Awaited<ReturnType<typeof getCourseDetail>>;
-
 /** Course page, module page and player: structure, lock state and the viewer's progress. */
 export const getCourseDetail = cache(async (slug: string, userId: string) => {
   const supabase = await createClient();
@@ -78,16 +81,17 @@ export const getCourseDetail = cache(async (slug: string, userId: string) => {
       "*, category:categories(name, slug, is_destination), modules(id, title, description, sort_order, created_at, lessons(id, title, type, duration_seconds, sort_order, is_required, summary, module_id, created_at))",
     )
     .eq("slug", slug)
-    .maybeSingle();
+    .maybeSingle()
+    .throwOnError();
   if (!course) return null;
 
   const [{ data: outline }, { data: progress }, { data: enrollment }, { data: resources }, { data: certificate }] =
     await Promise.all([
-      supabase.rpc("course_outline", { p_course: course.id }),
-      supabase.from("lesson_progress").select("lesson_id, status, watch_pct, last_position_seconds").eq("user_id", userId).eq("course_id", course.id),
-      supabase.from("enrollments").select("*").eq("user_id", userId).eq("course_id", course.id).maybeSingle(),
-      supabase.from("resources").select("*").eq("course_id", course.id).order("sort_order"),
-      supabase.from("certificates").select("code, issued_at").eq("user_id", userId).eq("course_id", course.id).maybeSingle(),
+      supabase.rpc("course_outline", { p_course: course.id }).throwOnError(),
+      supabase.from("lesson_progress").select("lesson_id, status, watch_pct, last_position_seconds").eq("user_id", userId).eq("course_id", course.id).throwOnError(),
+      supabase.from("enrollments").select("*").eq("user_id", userId).eq("course_id", course.id).maybeSingle().throwOnError(),
+      supabase.from("resources").select("*").eq("course_id", course.id).order("sort_order").throwOnError(),
+      supabase.from("certificates").select("code, issued_at").eq("user_id", userId).eq("course_id", course.id).maybeSingle().throwOnError(),
     ]);
 
   const lockState = new Map((outline ?? []).map((o) => [o.module_id, o]));
@@ -144,14 +148,15 @@ export async function getMyCertificates(userId: string) {
     .from("certificates")
     .select("id, code, issued_at, recipient_name, course_title, course:courses(slug, cover_key, level)")
     .eq("user_id", userId)
-    .order("issued_at", { ascending: false });
-  return data ?? [];
+    .order("issued_at", { ascending: false })
+    .throwOnError();
+  return data;
 }
 
 export async function getLearningTime(userId: string) {
   const supabase = await createClient();
-  const { data } = await supabase.from("learning_time_daily").select("day, seconds, course_id").eq("user_id", userId);
-  return data ?? [];
+  const { data } = await supabase.from("learning_time_daily").select("day, seconds, course_id").eq("user_id", userId).throwOnError();
+  return data;
 }
 
 export type PublicModule = { id: string; title: string; description: string | null; lessonCount: number; durationSeconds: number };

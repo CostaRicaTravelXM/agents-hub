@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Check, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, Volume2, VolumeX } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Check, Maximize, Minimize, Pause, PictureInPicture2, Play, RotateCcw, TriangleAlert, Volume2, VolumeX } from "lucide-react";
 import { notify } from "@/components/ui/toast";
 import { cn, formatClock } from "@/lib/utils";
+import { coveragePct, joinSpans, type Span } from "@/lib/watch";
 
 /** Lesson progress: the player sends heartbeats and shows the completion rule. */
 export type PlayerProgress = {
@@ -27,28 +28,10 @@ type Props = {
 
 const RATES = [1, 1.25, 1.5, 2];
 const BEAT_MS = 10_000;
+/** record_progress counts no more than this at once; the rest goes in the next send. */
+const MAX_DELTA = 120;
 
-/** Share of the video actually played: prior coverage (assumed from the start) plus this session's played ranges. */
-function coveragePct(video: HTMLVideoElement, priorEnd: number): number {
-  const d = video.duration;
-  if (!d || !Number.isFinite(d)) return 0;
-  const ranges: [number, number][] = [[0, Math.min(priorEnd, d)]];
-  for (let i = 0; i < video.played.length; i++) ranges.push([video.played.start(i), video.played.end(i)]);
-  ranges.sort((a, b) => a[0] - b[0]);
-  let total = 0;
-  let [cs, ce] = ranges[0];
-  for (const [s, e] of ranges.slice(1)) {
-    if (s <= ce + 0.5) ce = Math.max(ce, e);
-    else {
-      total += ce - cs;
-      [cs, ce] = [s, e];
-    }
-  }
-  total += ce - cs;
-  // The last second rarely registers as "played"; treat reaching the end as full coverage.
-  const pct = (total / d) * 100;
-  return Math.min(100, video.ended ? Math.max(pct, 99.5) + 0.5 : pct);
-}
+const playedSpans = (v: HTMLVideoElement) => Array.from({ length: v.played.length }, (_, i): Span => [v.played.start(i), v.played.end(i)]);
 
 export function VideoPlayer(props: Props) {
   const { poster, title, refreshUrl, progress } = props;
@@ -70,35 +53,49 @@ export function VideoPlayer(props: Props) {
   const [completed, setCompleted] = useState(progress.completed);
   const [ended, setEnded] = useState(false);
   const [pipSupported, setPipSupported] = useState(false);
+  // Sends that failed in a row, and whether the last one failed because the advisor is signed out.
+  const [failures, setFailures] = useState(0);
+  const [signedOut, setSignedOut] = useState(false);
 
-  const priorEnd = useRef(0);
+  /** Known once the file's details arrive; kept while a renewed link loads, when the element forgets it. */
+  const lengthRef = useRef(0);
+  /** Played before this file was loaded: on earlier visits (assumed from the start) and before the link was renewed. */
+  const playedBefore = useRef<Span[]>([]);
+  /** Set while a renewed link loads: where to go on, and how. */
+  const resume = useRef<{ at: number; rate: number; play: boolean } | null>(null);
   const playingSince = useRef<number | null>(null);
   const pendingSeconds = useRef(0);
   const completedRef = useRef(progress.completed);
   const inFlight = useRef(false);
-  const retried = useRef(false);
+  const sendAgain = useRef(false);
+  const reachedGoal = useRef(false);
+  const renewing = useRef(false);
+  const renewedAt = useRef(-Infinity);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const collectSeconds = () => {
-    if (playingSince.current !== null) {
-      pendingSeconds.current += (performance.now() - playingSince.current) / 1000;
-      playingSince.current = performance.now();
-    }
-    const s = pendingSeconds.current;
-    pendingSeconds.current = 0;
-    return s;
+  const countSeconds = () => {
+    if (playingSince.current === null) return;
+    pendingSeconds.current += (performance.now() - playingSince.current) / 1000;
+    playingSince.current = performance.now();
   };
 
-  const payload = useCallback(() => {
-    const v = videoRef.current;
-    if (!v) return null;
-    return {
-      lessonId,
-      position: Math.floor(v.currentTime),
-      watchPct: Math.round(coveragePct(v, priorEnd.current) * 100) / 100,
-      delta: Math.min(600, Math.round(collectSeconds())),
-    };
-  }, [lessonId]);
+  const watched = (v: HTMLVideoElement) => coveragePct([...playedBefore.current, ...playedSpans(v)], lengthRef.current, v.ended);
+
+  /** What to send now. It takes the seconds out of the count: a send that fails puts them back. */
+  const payload = useCallback(
+    (v: HTMLVideoElement) => {
+      countSeconds();
+      const delta = Math.min(MAX_DELTA, Math.round(pendingSeconds.current));
+      pendingSeconds.current = Math.max(0, pendingSeconds.current - delta);
+      return {
+        lessonId,
+        position: Math.floor(resume.current?.at ?? v.currentTime),
+        watchPct: Math.round(watched(v) * 100) / 100,
+        delta,
+      };
+    },
+    [lessonId],
+  );
 
   const onCompleted = useCallback(() => {
     if (completedRef.current) return;
@@ -111,51 +108,65 @@ export function VideoPlayer(props: Props) {
     router.refresh();
   }, [nextHref, router]);
 
-  const beat = useCallback(
-    async (useBeacon = false) => {
-      const body = payload();
-      if (!body) return;
-      if (useBeacon && typeof navigator.sendBeacon === "function") {
-        navigator.sendBeacon("/api/progress", new Blob([JSON.stringify(body)], { type: "text/plain" }));
-        return;
-      }
-      if (inFlight.current) return;
-      inFlight.current = true;
+  const beat = useCallback(async () => {
+    const v = videoRef.current;
+    if (!v || !lengthRef.current) return;
+    if (inFlight.current) {
+      sendAgain.current = true;
+      return;
+    }
+    inFlight.current = true;
+    do {
+      sendAgain.current = false;
+      const body = payload(v);
+      let status = 0; // 0: no answer, the connection is down
       try {
         const res = await fetch("/api/progress", { method: "POST", body: JSON.stringify(body), keepalive: true });
-        if (res.ok) {
-          const json = (await res.json()) as { watchPct: number; justCompleted: boolean; status: string };
-          setWatchPct((w) => Math.max(w, json.watchPct));
-          if (json.justCompleted || json.status === "completed") onCompleted();
-        }
+        status = res.status;
+        if (!res.ok) throw new Error(`Progress not saved: ${status}`);
+        const json = (await res.json()) as { watchPct: number; justCompleted: boolean; status: string };
+        setFailures(0);
+        setWatchPct((w) => Math.max(w, json.watchPct));
+        if (json.justCompleted || json.status === "completed") onCompleted();
+        // More than one send can carry was waiting.
+        if (pendingSeconds.current >= 1) sendAgain.current = true;
       } catch {
-        // Offline: the next heartbeat carries the accumulated time.
-      } finally {
-        inFlight.current = false;
+        pendingSeconds.current += body.delta;
+        setSignedOut(status === 401);
+        setFailures((n) => n + 1);
+        break;
       }
-    },
-    [payload, onCompleted],
-  );
+    } while (sendAgain.current);
+    inFlight.current = false;
+  }, [payload, onCompleted]);
 
-  // Heartbeat while playing.
+  // Heartbeat while playing, and until what could not be saved is saved.
+  const unsaved = failures > 0;
   useEffect(() => {
-    if (!playing) return;
+    if (!playing && !unsaved) return;
     const t = setInterval(() => void beat(), BEAT_MS);
     return () => clearInterval(t);
-  }, [playing, beat]);
+  }, [playing, unsaved, beat]);
 
-  // Flush when the tab is hidden or the page unloads.
+  // Send when the tab is hidden, when the connection is back and when the page is left.
   useEffect(() => {
-    const flush = () => document.visibilityState === "hidden" && void beat(true);
-    const leave = () => void beat(true);
+    // Kept here: when this page is left by a link the ref is already empty.
+    const v = videoRef.current;
+    const flush = () => document.visibilityState === "hidden" && void beat();
+    const online = () => void beat();
+    const leave = () => {
+      if (v && lengthRef.current) navigator.sendBeacon("/api/progress", new Blob([JSON.stringify(payload(v))], { type: "text/plain" }));
+    };
     document.addEventListener("visibilitychange", flush);
+    window.addEventListener("online", online);
     window.addEventListener("pagehide", leave);
     return () => {
       document.removeEventListener("visibilitychange", flush);
+      window.removeEventListener("online", online);
       window.removeEventListener("pagehide", leave);
-      void beat(true);
+      leave();
     };
-  }, [beat]);
+  }, [beat, payload]);
 
   useEffect(() => {
     // Feature-detect after hydration so server and client markup match.
@@ -174,14 +185,20 @@ export function VideoPlayer(props: Props) {
     }, 2600);
   }, []);
 
-  const metaApplied = useRef(false);
   const applyMetadata = useCallback(
     (v: HTMLVideoElement) => {
-      if (metaApplied.current || !Number.isFinite(v.duration)) return;
-      metaApplied.current = true;
-      setDuration(v.duration);
-      priorEnd.current = (initialWatchPct / 100) * v.duration;
-      if (startAt > 3 && startAt < v.duration - 5) v.currentTime = startAt;
+      if (!Number.isFinite(v.duration)) return;
+      const renewed = resume.current;
+      resume.current = null;
+      if (!lengthRef.current) {
+        lengthRef.current = v.duration;
+        setDuration(v.duration);
+        playedBefore.current = [[0, (initialWatchPct / 100) * v.duration]];
+        if (startAt > 3 && startAt < v.duration - 5) v.currentTime = startAt;
+      } else if (renewed) v.currentTime = renewed.at;
+      if (!renewed) return;
+      v.playbackRate = renewed.rate;
+      if (renewed.play) v.play().catch(() => {}); // Not allowed to start alone: the Play button is there.
     },
     [initialWatchPct, startAt],
   );
@@ -192,12 +209,42 @@ export function VideoPlayer(props: Props) {
     if (v && v.readyState >= 1) applyMetadata(v);
   }, [applyMetadata]);
 
+  /** The link to the file lasts two hours. A new one goes on at the same place and keeps what was watched. */
+  const renewSource = useCallback(
+    async (play = false) => {
+      const v = videoRef.current;
+      if (!v || renewing.current) return;
+      renewing.current = true;
+      // A renewal that did not get to the file's details left its place here.
+      const { at, rate } = resume.current ?? { at: v.currentTime, rate: v.playbackRate };
+      const wasPlaying = play || !v.paused;
+      v.pause();
+      try {
+        // Asked for a moment ago and it failed as well: the file is the problem, not the link.
+        if (!play && performance.now() - renewedAt.current < 60_000) throw new Error("The new link failed too");
+        const res = await fetch(refreshUrl);
+        if (!res.ok) throw new Error(`No new link: ${res.status}`);
+        const { url } = (await res.json()) as { url: string };
+        renewedAt.current = performance.now();
+        playedBefore.current = joinSpans([...playedBefore.current, ...playedSpans(v)]);
+        resume.current = { at, rate, play: wasPlaying };
+        setSrc(url);
+      } catch {
+        notify.error("This video could not be loaded", { description: "Check your internet connection and press Play. If it still does not work, reload the page." });
+      } finally {
+        renewing.current = false;
+      }
+    },
+    [refreshUrl],
+  );
+
   const toggle = useCallback(() => {
     const v = videoRef.current;
     if (!v) return;
-    if (v.paused || v.ended) void v.play();
+    if (v.error) void renewSource(true);
+    else if (v.paused || v.ended) v.play().catch(() => {}); // A file that fails reports it through onError.
     else v.pause();
-  }, []);
+  }, [renewSource]);
 
   const seekBy = (s: number) => {
     const v = videoRef.current;
@@ -232,18 +279,6 @@ export function VideoPlayer(props: Props) {
     }
   };
 
-  const refreshSource = async () => {
-    if (retried.current) return;
-    retried.current = true;
-    const at = videoRef.current?.currentTime ?? 0;
-    const res = await fetch(refreshUrl);
-    if (!res.ok) return notify.error("This video could not be loaded", { description: "Refresh the page to try again." });
-    const { url } = (await res.json()) as { url: string };
-    setSrc(url);
-    requestAnimationFrame(() => {
-      if (videoRef.current) videoRef.current.currentTime = at;
-    });
-  };
 
   const pct = duration ? (time / duration) * 100 : 0;
   const needed = Math.max(0, requiredPct - watchPct);
@@ -277,9 +312,13 @@ export function VideoPlayer(props: Props) {
           onTimeUpdate={(e) => {
             const v = e.currentTarget;
             setTime(v.currentTime);
-            const cov = coveragePct(v, priorEnd.current);
+            const cov = watched(v);
             setWatchPct((w) => Math.max(w, cov));
-            if (!completedRef.current && cov >= requiredPct) void beat();
+            // Once: if this send fails, the heartbeat tries again.
+            if (!completedRef.current && !reachedGoal.current && cov >= requiredPct) {
+              reachedGoal.current = true;
+              void beat();
+            }
           }}
           onProgress={(e) => {
             const v = e.currentTarget;
@@ -293,7 +332,7 @@ export function VideoPlayer(props: Props) {
             showControls();
           }}
           onPause={() => {
-            collectSeconds();
+            countSeconds();
             playingSince.current = null;
             setPlaying(false);
             setControlsVisible(true);
@@ -305,7 +344,7 @@ export function VideoPlayer(props: Props) {
           }}
           onRateChange={(e) => setRate(e.currentTarget.playbackRate)}
           onVolumeChange={(e) => setMuted(e.currentTarget.muted)}
-          onError={() => void refreshSource()}
+          onError={() => void renewSource()}
         />
 
         {/* Veil under the controls (branding: inset stone veil, never a flat black scrim) */}
@@ -400,6 +439,8 @@ export function VideoPlayer(props: Props) {
       </div>
       </div>
 
+      {failures >= 2 ? <NotSaved signedOut={signedOut} /> : null}
+
       {/* Completion rule */}
       <div className="mx-auto mt-4 flex w-full max-w-[900px] items-center gap-3 px-4 md:px-8" aria-live="polite">
         {completed ? (
@@ -420,6 +461,33 @@ export function VideoPlayer(props: Props) {
             </p>
           </>
         )}
+      </div>
+    </div>
+  );
+}
+
+/** Calm and in place, not a message that leaves: it stays until saving works again. */
+function NotSaved({ signedOut }: { signedOut: boolean }) {
+  const here = usePathname();
+  return (
+    <div role="alert" className="mx-auto mt-4 w-full max-w-[900px] px-4 md:px-8">
+      <div className="flex items-start gap-3 rounded-lg bg-card p-4 shadow-card">
+        <span aria-hidden className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-pill bg-toucan text-black">
+          <TriangleAlert className="size-4 stroke-[2]" />
+        </span>
+        <div className="min-w-0 flex-1">
+          <p className="font-ui text-[16px] font-semibold text-ink">Your progress is not being saved</p>
+          <p className="mt-0.5 text-[15px] text-body">
+            {signedOut
+              ? "You are signed out. Sign in again in a new tab, then come back to this page. We will save what you watched."
+              : "Check your internet connection and keep this page open. We will save what you watched as soon as it works again."}
+          </p>
+          {signedOut ? (
+            <a href={`/login?next=${encodeURIComponent(here)}`} target="_blank" rel="noopener" className="xm-link inline-flex min-h-11 items-center font-ui text-[15px] font-semibold">
+              Sign in again
+            </a>
+          ) : null}
+        </div>
       </div>
     </div>
   );

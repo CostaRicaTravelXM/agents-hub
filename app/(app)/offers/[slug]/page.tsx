@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowRight, Download, FileText, Image as ImageIcon, MessagesSquare } from "lucide-react";
+import { ArrowRight, Check, Download, FileText, Image as ImageIcon, MessagesSquare, Minus } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
-import { getOffer } from "@/lib/hub/queries";
+import { getOffer, getOfferForPage } from "@/lib/hub/queries";
+import { hubToday } from "@/lib/hub/today";
+import { PreviewBanner } from "@/components/hub/preview-banner";
 import { renderRichText } from "@/lib/rich-text";
 import { DetailHero } from "@/components/hub/detail-hero";
 import { DetailLayout, DetailSection } from "@/components/hub/detail-layout";
@@ -12,6 +14,10 @@ import { StickyCta } from "@/components/hub/sticky-cta";
 import { Button } from "@/components/ui/button";
 import { isImageFile } from "@/lib/media";
 import { formatBytes, formatDate } from "@/lib/utils";
+import { offerHasPitch } from "@/lib/hub/selling";
+import { getCommissionLine } from "@/lib/hub/commission-line";
+import { CommissionLine } from "@/components/hub/commission-line";
+import { Tag } from "@/components/ui/surface";
 
 export async function generateMetadata({ params }: PageProps<"/offers/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -19,11 +25,16 @@ export async function generateMetadata({ params }: PageProps<"/offers/[slug]">):
   return { title: offer ? offer.title : "Offer" };
 }
 
-export default async function OfferPage({ params }: PageProps<"/offers/[slug]">) {
+export default async function OfferPage({ params, searchParams }: PageProps<"/offers/[slug]">) {
   await requireViewer();
   const { slug } = await params;
-  const offer = await getOffer(slug);
-  if (!offer) notFound();
+  // Staff open a draft or a not-yet-started offer from Admin with ?preview=1. Advisors get not-found.
+  const preview = (await searchParams).preview === "1";
+  const found = await getOfferForPage(slug, preview);
+  if (!found) notFound();
+  const offer = found.item;
+  const previewing = !found.live;
+  const q = previewing ? "?preview=1" : "";
 
   const window = offer.valid_until
     ? `Valid until ${formatDate(offer.valid_until)}`
@@ -31,6 +42,8 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
       ? `From ${formatDate(offer.valid_from)}`
       : "Available now";
   const body = renderRichText(offer.body);
+  const commission = await getCommissionLine();
+  const hasPitch = offerHasPitch(offer);
   const fileUrl = `/api/hub/offers/${offer.id}/file`;
   // A flyer picture is shown on the page; a PDF opens in a new tab.
   const flyer = offer.file_key ? isImageFile(offer.file_name, offer.file_key) : false;
@@ -45,7 +58,7 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
   );
   const primary = offer.cta_url ? (
     <Button asChild size="lg" block>
-      <Link href={`/offers/${offer.slug}/interest`}>
+      <Link href={`/offers/${offer.slug}/interest${q}`}>
         {offer.cta_label || "I'm interested"} <ArrowRight aria-hidden />
       </Link>
     </Button>
@@ -71,6 +84,7 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
             <MessagesSquare aria-hidden /> Request a quote for this
           </Link>
         </Button>
+        <CommissionLine line={commission} className="mt-2" />
       </li>
       {offer.cta_url && offer.file_key && !flyer ? (
         <li>
@@ -101,6 +115,12 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
 
   return (
     <article>
+      {previewing ? (
+        <PreviewBanner
+          gone={offer.status === "archived" || Boolean(offer.valid_until && offer.valid_until < hubToday())}
+          editHref={`/admin/offers/${offer.id}`}
+        />
+      ) : null}
       <DetailHero
         back={{ href: "/offers", label: "Current Offers" }}
         imageKey={offer.image_key}
@@ -138,6 +158,66 @@ export default async function OfferPage({ params }: PageProps<"/offers/[slug]">)
         ) : offer.excerpt ? (
           <DetailSection title="The offer">
             <p className="xm-body-sm md:text-[18px]">{offer.excerpt}</p>
+          </DetailSection>
+        ) : null}
+        {hasPitch ? (
+          <DetailSection title="At a glance">
+            <div data-offer-pitch className="rounded-lg bg-card p-5 shadow-card md:p-6">
+              <dl className="grid gap-x-5 gap-y-4 sm:grid-cols-[130px_minmax(0,1fr)] sm:items-baseline">
+                {offer.nights ? (
+                  <div className="min-w-0 sm:contents">
+                    <dt className="text-[15px] text-muted">Length</dt>
+                    <dd className="mt-0.5 text-[17px] font-semibold text-ink sm:mt-0">
+                      {offer.nights} {offer.nights === 1 ? "night" : "nights"}
+                    </dd>
+                  </div>
+                ) : null}
+                {offer.places.length ? (
+                  <div className="min-w-0 sm:contents">
+                    <dt className="text-[15px] text-muted">Places</dt>
+                    <dd className="mt-1.5 flex flex-wrap gap-2 sm:mt-0">
+                      {offer.places.map((p) => (
+                        <Tag key={p}>{p}</Tag>
+                      ))}
+                    </dd>
+                  </div>
+                ) : null}
+                {offer.ideal_client ? (
+                  <div className="min-w-0 sm:contents">
+                    <dt className="text-[15px] text-muted">Who it suits</dt>
+                    <dd className="mt-0.5 text-[16px] leading-[1.55] break-words text-ink sm:mt-0">{offer.ideal_client}</dd>
+                  </div>
+                ) : null}
+              </dl>
+              {offer.included.length || offer.not_included.length ? (
+                <div className={`grid gap-6 sm:grid-cols-2 ${offer.nights || offer.places.length || offer.ideal_client ? "mt-5 border-t border-line pt-5" : ""}`}>
+                  {offer.included.length ? (
+                    <div className="min-w-0">
+                      <h3 className="font-ui text-[16px] font-semibold text-ink">Included</h3>
+                      <ul className="mt-2 space-y-2">
+                        {offer.included.map((line) => (
+                          <li key={line} className="flex items-start gap-2.5 text-[16px] leading-[1.45] break-words text-body">
+                            <Check aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2] text-ink" /> <span className="min-w-0">{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  {offer.not_included.length ? (
+                    <div className="min-w-0">
+                      <h3 className="font-ui text-[16px] font-semibold text-ink">Not included</h3>
+                      <ul className="mt-2 space-y-2">
+                        {offer.not_included.map((line) => (
+                          <li key={line} className="flex items-start gap-2.5 text-[16px] leading-[1.45] break-words text-body">
+                            <Minus aria-hidden className="mt-0.5 size-5 shrink-0 stroke-[2] text-muted" /> <span className="min-w-0">{line}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
           </DetailSection>
         ) : null}
         <DetailSection title="Dates">

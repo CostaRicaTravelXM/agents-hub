@@ -72,7 +72,7 @@ export function Pagination({ base, params = {}, page, total, size = PAGE_SIZE, n
 export function SearchBox({ action, name = "q", value, label, placeholder, keep = {}, className }: { action: string; name?: string; value: string; label: string; placeholder: string; keep?: Record<string, string | undefined>; className?: string }) {
   const id = `search-${name}-${action.replace(/\W+/g, "-")}`;
   return (
-    <form action={action} role="search" className={cn("flex items-center gap-2", className)}>
+    <form action={action} role="search" data-tour="search" className={cn("flex items-center gap-2", className)}>
       {Object.entries(keep).map(([k, v]) => (v ? <input key={k} type="hidden" name={k} value={v} /> : null))}
       <div className="relative min-w-0 flex-1">
         <label htmlFor={id} className="sr-only">

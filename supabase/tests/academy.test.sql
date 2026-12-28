@@ -2,7 +2,7 @@
 --   npx supabase test db
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(36);
+select plan(46);
 
 -- ---------------------------------------------------------------- fixtures
 insert into auth.users (id, email, raw_user_meta_data, aud, role) values
@@ -30,9 +30,9 @@ insert into public.lessons (id, module_id, title, type, duration_seconds, requir
   ('40000000-0000-0000-0000-000000000003', '30000000-0000-0000-0000-000000000002', 'Final quiz', 'quiz', null, 90, 1);
 insert into public.quizzes (id, lesson_id, passing_score, max_attempts) values
   ('50000000-0000-0000-0000-000000000001', '40000000-0000-0000-0000-000000000003', 50, 3);
-insert into public.quiz_questions (quiz_id, prompt, type, options, correct, sort_order) values
-  ('50000000-0000-0000-0000-000000000001', 'Capital of Costa Rica?', 'single', '[{"id":"a","text":"San José"},{"id":"b","text":"Liberia"}]', '["a"]', 1),
-  ('50000000-0000-0000-0000-000000000001', 'Pick the volcanoes', 'multiple', '[{"id":"a","text":"Arenal"},{"id":"b","text":"Poás"},{"id":"c","text":"Tortuguero"}]', '["a","b"]', 2);
+insert into public.quiz_questions (quiz_id, prompt, type, options, correct, sort_order, explanation) values
+  ('50000000-0000-0000-0000-000000000001', 'Capital of Costa Rica?', 'single', '[{"id":"a","text":"San José"},{"id":"b","text":"Liberia"}]', '["a"]', 1, 'San José is the capital'),
+  ('50000000-0000-0000-0000-000000000001', 'Pick the volcanoes', 'multiple', '[{"id":"a","text":"Arenal"},{"id":"b","text":"Poás"},{"id":"c","text":"Tortuguero"}]', '["a","b"]', 2, 'Tortuguero is a canal town');
 
 select is((select lessons.course_id from public.lessons where id = '40000000-0000-0000-0000-000000000001'),
   '10000000-0000-0000-0000-000000000001'::uuid, 'lessons.course_id is denormalised from the module');
@@ -65,6 +65,12 @@ select is((select already_member from public.join_group('PARTNER1')), true, 'joi
 select results_eq($$select slug from public.courses where slug in ('public-course', 'group-course', 'draft-course') order by slug$$, $$values ('group-course'), ('public-course')$$,
   'group members see the group course');
 
+-- The course functions call these themselves; nobody else may, or one agent could enroll another.
+select throws_ok($$select public.ensure_enrollment('00000000-0000-0000-0000-00000000000c', '10000000-0000-0000-0000-000000000001')$$, '42501', null, 'an agent cannot enroll another');
+select throws_ok($$select public.recompute_enrollment('00000000-0000-0000-0000-00000000000c', '10000000-0000-0000-0000-000000000001')$$, '42501', null, 'nor touch their progress');
+select throws_ok($$select public.module_completed('00000000-0000-0000-0000-00000000000c', '30000000-0000-0000-0000-000000000001')$$, '42501', null, 'nor ask what they finished');
+select throws_ok($$select public.module_unlocked('00000000-0000-0000-0000-00000000000c', '30000000-0000-0000-0000-000000000001')$$, '42501', null, 'nor what they may open');
+
 -- ---------------------------------------------------------------- module locks
 select is((select unlocked from public.course_outline('10000000-0000-0000-0000-000000000001') where module_id = '30000000-0000-0000-0000-000000000002'),
   false, 'module 2 starts locked');
@@ -85,6 +91,13 @@ select is((select watch_pct from public.record_progress('40000000-0000-0000-0000
   'watch percentage never goes down');
 select is((select seconds_spent from public.lesson_progress where lesson_id = '40000000-0000-0000-0000-000000000001'), 150,
   'learning time deltas are capped at 120 s per heartbeat');
+-- The session's own day is made different from Costa Rica's, whatever the hour of the test.
+select set_config('test.zone', current_setting('timezone'), true);
+select set_config('timezone', case when extract(hour from now() at time zone 'America/Costa_Rica') >= 6 then 'Pacific/Kiritimati' else 'Etc/GMT+12' end, true);
+select lives_ok($$select * from public.record_progress('40000000-0000-0000-0000-000000000001', 10, 20, 5)$$, 'a heartbeat from a session in another time zone is taken');
+select results_eq($$select day, day <> current_date from public.learning_time_daily where user_id = '00000000-0000-0000-0000-00000000000b'$$,
+  $$select (now() at time zone 'America/Costa_Rica')::date, true$$, 'and its learning time counts for the day in Costa Rica');
+select set_config('timezone', current_setting('test.zone'), true);
 select is((select just_completed from public.record_progress('40000000-0000-0000-0000-000000000001', 500, 81, 10)), true,
   'crossing the required percentage completes the video');
 select is((select progress_pct from public.enrollments where user_id = '00000000-0000-0000-0000-00000000000b' and course_id = '10000000-0000-0000-0000-000000000001'),
@@ -97,10 +110,13 @@ select is((select unlocked from public.course_outline('10000000-0000-0000-0000-0
 -- ---------------------------------------------------------------- quiz
 select is(jsonb_array_length(public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions'), 2, 'quiz questions are served');
 select ok(not (public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions' -> 0 ? 'correct'), 'served questions carry no answer key');
-select is((public.submit_quiz('40000000-0000-0000-0000-000000000003',
+select set_config('test.failed', public.submit_quiz('40000000-0000-0000-0000-000000000003',
   jsonb_build_object((public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions' -> 0 ->> 'id'), '["b"]'::jsonb,
-                     (public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions' -> 1 ->> 'id'), '["a"]'::jsonb)) ->> 'passed'), 'false',
-  'wrong answers fail the quiz');
+                     (public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions' -> 1 ->> 'id'), '["a"]'::jsonb))::text, true);
+select is(current_setting('test.failed')::jsonb ->> 'passed', 'false', 'wrong answers fail the quiz');
+select ok(not jsonb_path_exists(current_setting('test.failed')::jsonb, '$.results[*].correct_options') and not jsonb_path_exists(current_setting('test.failed')::jsonb, '$.results[*].explanation'),
+  'while the right answers are hidden, neither they nor the reason are sent');
+select ok(exists (select 1 from pg_locks where locktype = 'advisory' and pid = pg_backend_pid()), 'tries sent together are counted one after the other');
 select is((public.submit_quiz('40000000-0000-0000-0000-000000000003',
   jsonb_build_object((public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions' -> 0 ->> 'id'), '["a"]'::jsonb,
                      (public.get_quiz('40000000-0000-0000-0000-000000000003') -> 'questions' -> 1 ->> 'id'), '["b","a"]'::jsonb)) ->> 'score')::numeric, 100::numeric,
@@ -118,6 +134,16 @@ reset role;
 set local role anon;
 select is((select recipient_name from public.verify_certificate(current_setting('test.cert_code'))), 'Mia Member',
   'anyone can verify a certificate code');
+reset role;
+update public.profiles set first_name = 'Mia', last_name = 'Corrected', full_name = 'Mia Corrected' where id = '00000000-0000-0000-0000-00000000000b';
+set local role anon;
+select is((select recipient_name from public.verify_certificate(current_setting('test.cert_code'))), 'Mia Corrected',
+  'a certificate shows the name the advisor has today');
+reset role;
+update public.profiles set full_name = ' ' where id = '00000000-0000-0000-0000-00000000000b';
+set local role anon;
+select is((select recipient_name from public.verify_certificate(current_setting('test.cert_code'))), 'Mia Member',
+  'and the name it was issued with when the profile has none');
 
 -- ---------------------------------------------------------------- staff analytics
 reset role;

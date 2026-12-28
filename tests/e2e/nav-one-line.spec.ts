@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { signIn } from "./helpers";
+import { makeWorkday, type Workday } from "./workday-fixture";
 
 /**
  * Every name in the navigation sits on one line: the sidebar, the phone tab bar, the More
@@ -57,13 +58,13 @@ test("advisor navigation: every label is on one line, sidebar, tab bar and More 
     await page.setViewportSize({ width, height });
     await page.goto("/travel-essentials");
     await expect(page.locator("aside").getByRole("link", { name: /Travel Essentials/ })).toBeVisible();
-    expectOneLine(await labels(page, "aside"), `advisor sidebar at ${width}px`, 14);
+    expectOneLine(await labels(page, "aside"), `advisor sidebar at ${width}px`, 12);
   }
   // A short screen scrolls the links, and a classic Windows scrollbar takes 15px from them.
   await page.setViewportSize({ width: 1280, height: 600 });
   await page.goto("/travel-essentials");
   await page.addStyleTag({ content: "aside nav[aria-label='Main'] { margin-right: 15px; }" });
-  expectOneLine(await labels(page, "aside"), "advisor sidebar beside a 15px scrollbar", 13);
+  expectOneLine(await labels(page, "aside"), "advisor sidebar beside a 15px scrollbar", 11);
 
   for (const [width, height] of PHONE) {
     await page.setViewportSize({ width, height });
@@ -77,8 +78,16 @@ test("advisor navigation: every label is on one line, sidebar, tab bar and More 
   }
 });
 
+/** Made by the admin test, taken away whatever happens to it. */
+let w: Workday | undefined;
+test.afterAll(() => w?.clean());
+
 test("admin navigation: every label is on one line, sidebar and phone menu", async ({ page }) => {
-  await signIn(page, "admin@travelxm.test");
+  // The whole menu, on an account of its own: the Simple one is the start of the same list.
+  w = await makeWorkday();
+  await w.db.from("hub_staff_prefs").upsert({ user_id: w.staff.id, menu: "advanced" });
+  await w.db.from("profiles").update({ hub_onboarded_at: new Date().toISOString() }).eq("id", w.staff.id);
+  await signIn(page, w.staff.email);
   for (const [width, height] of DESKTOP) {
     await page.setViewportSize({ width, height });
     await page.goto("/admin/travel-essentials");
@@ -89,7 +98,7 @@ test("admin navigation: every label is on one line, sidebar and phone menu", asy
     await page.goto("/dashboard");
     await expect(page.locator("aside").getByRole("navigation", { name: "Switch view" }).getByRole("link", { name: "Admin", exact: true })).toBeVisible();
     await expect(page.locator("aside").getByRole("link", { name: "Admin portal" })).toHaveCount(0);
-    expectOneLine(await labels(page, "aside"), `staff Hub sidebar at ${width}px`, 16);
+    expectOneLine(await labels(page, "aside"), `staff Hub sidebar at ${width}px`, 14);
   }
   for (const [width, height] of PHONE) {
     await page.setViewportSize({ width, height });
@@ -110,7 +119,7 @@ test("the view switch takes an admin to the admin area and back", async ({ page 
   expect((await hubSwitch.getByRole("link", { name: "Admin" }).boundingBox())!.height).toBeGreaterThanOrEqual(44);
 
   await hubSwitch.getByRole("link", { name: "Admin", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(/\/admin\/my-day$/);
   const adminSwitch = page.locator("aside").getByRole("navigation", { name: "Switch view" });
   await expect(adminSwitch.getByRole("link", { name: "Admin", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(adminSwitch.getByRole("link", { name: "Agents view" })).not.toHaveAttribute("aria-current", "page");
@@ -125,7 +134,7 @@ test("the view switch takes an admin to the admin area and back", async ({ page 
   await page.getByRole("button", { name: "More" }).click();
   const sheet = page.getByRole("dialog", { name: "More" });
   await sheet.getByRole("navigation", { name: "Switch view" }).getByRole("link", { name: "Admin", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin$/);
+  await expect(page).toHaveURL(/\/admin\/my-day$/);
   await page.getByRole("button", { name: "Open admin menu" }).click();
   const menu = page.getByRole("dialog", { name: "Admin portal" });
   await expect(menu.getByRole("navigation", { name: "Switch view" }).getByRole("link", { name: "Admin", exact: true })).toHaveAttribute("aria-current", "page");

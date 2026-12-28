@@ -1,13 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Eye, Plus, Tags } from "lucide-react";
+import { CircleQuestionMark, Eye, Plus, Tags } from "lucide-react";
 import { requirePermission } from "@/lib/auth";
 import { Can, ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
+import { MoreMenu } from "@/components/admin/editor";
+import { ListEmpty } from "@/components/admin/list-empty";
 import { AdminHeader } from "@/components/admin/ui";
+import { Tour } from "@/components/shell/tour";
 import { FaqAdminList, type FaqAdminRow } from "@/components/admin/faq-admin-list";
 import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/surface";
+import { MenuItem } from "@/components/ui/overlay";
 import { Pagination, SearchBox, pageFrom, pageRange, searchTerm } from "@/components/ui/pagination";
 import { sortByOrder } from "@/lib/hub/faqs";
 import { cn } from "@/lib/utils";
@@ -58,16 +61,19 @@ export default async function AdminFaqsPage({ searchParams }: PageProps<"/admin/
     last: edge.get(f.id)?.last ?? true,
   }));
   const keep = { category: current?.slug, q: q || undefined };
-  const tab = (slug: string | undefined, label: string) => {
-    const active = (current?.slug ?? undefined) === slug;
+  const tabHref = (slug: string | undefined, search: string) => {
     const params = new URLSearchParams();
     if (slug) params.set("category", slug);
-    if (q) params.set("q", q);
+    if (search) params.set("q", search);
     const s = params.toString();
+    return s ? `/admin/faqs?${s}` : "/admin/faqs";
+  };
+  const tab = (slug: string | undefined, label: string) => {
+    const active = (current?.slug ?? undefined) === slug;
     return (
       <Link
         key={slug ?? "all"}
-        href={s ? `/admin/faqs?${s}` : "/admin/faqs"}
+        href={tabHref(slug, q)}
         aria-current={active ? "true" : undefined}
         className={cn("inline-flex h-11 items-center rounded-pill border px-4 font-ui text-[15px] font-semibold transition-colors duration-120", active ? "border-ink bg-ink text-white" : "border-control bg-card text-ink hover:border-ink hover:bg-sunken")}
       >
@@ -80,19 +86,21 @@ export default async function AdminFaqsPage({ searchParams }: PageProps<"/admin/
     <>
       <AdminHeader
         title="FAQs"
-        description="Questions and answers advisors read in the Hub and pass on to their clients. Only published questions are visible to them."
+        description="Answers advisors read in the Hub and pass on to their clients."
         actions={
           <>
-            <Button asChild variant="secondary">
-              <Link href="/faqs" target="_blank">
-                <Eye aria-hidden /> View as agent
-              </Link>
-            </Button>
-            <Button asChild variant="secondary">
-              <Link href="/admin/faqs/categories">
-                <Tags aria-hidden /> Categories
-              </Link>
-            </Button>
+            <MoreMenu>
+              <MenuItem asChild>
+                <Link href="/admin/faqs/categories">
+                  <Tags aria-hidden /> Categories
+                </Link>
+              </MenuItem>
+              <MenuItem asChild>
+                <Link href="/faqs" target="_blank">
+                  <Eye aria-hidden /> View as agent
+                </Link>
+              </MenuItem>
+            </MoreMenu>
             <Can action="create">
               <Button asChild>
                 <Link href={current ? `/admin/faqs/new?category=${current.slug}` : "/admin/faqs/new"}>
@@ -117,23 +125,16 @@ export default async function AdminFaqsPage({ searchParams }: PageProps<"/admin/
           <FaqAdminList rows={rows} canReorder={!q} showCategory={!current} />
         </ViewOnly>
       ) : (
-        <EmptyState
-          title={q ? "No questions match" : current ? "No questions in this category yet" : "No questions yet"}
-          body={q ? "Try another word, or clear the search." : "Add the first question and its answer."}
-          action={
-            q ? undefined : (
-              <Can action="create">
-                <Button asChild>
-                  <Link href={current ? `/admin/faqs/new?category=${current.slug}` : "/admin/faqs/new"}>
-                    <Plus aria-hidden /> New question
-                  </Link>
-                </Button>
-              </Can>
-            )
-          }
+        <ListEmpty
+          icon={<CircleQuestionMark aria-hidden />}
+          clear={q ? tabHref(current?.slug, "") : false}
+          title={current ? "No questions in this category yet" : "No questions yet"}
+          body="Write the questions advisors ask again and again, each with its answer."
+          add={{ href: current ? `/admin/faqs/new?category=${current.slug}` : "/admin/faqs/new", label: "New question" }}
         />
       )}
       <Pagination base="/admin/faqs" params={keep} page={page} total={count ?? 0} noun={["question", "questions"]} />
+      <Tour name="admin.faqs" />
     </>
   );
 }

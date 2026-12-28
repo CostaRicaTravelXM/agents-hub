@@ -7,6 +7,7 @@ import { submitQuiz, type QuizResult } from "@/app/actions/learning";
 import { Button } from "@/components/ui/button";
 import { Badge, ProgressBar, ProgressRing } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
+import { keepPage } from "@/lib/keep-page";
 import { cn } from "@/lib/utils";
 
 export type QuizData = {
@@ -55,7 +56,7 @@ export function QuizRunner({ lessonId, quiz, nextHref, courseHref }: { lessonId:
 
   const submit = () =>
     startTransition(async () => {
-      const res = await submitQuiz(lessonId, answers);
+      const res = await keepPage(submitQuiz)(lessonId, answers);
       if (!res.ok) {
         notify.error("Your answers were not submitted", { description: res.error });
         return;

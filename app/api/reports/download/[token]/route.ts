@@ -13,7 +13,8 @@ const gone = (status: number) =>
   });
 
 /**
- * The Excel buttons in a report email. No sign-in: the people who receive a report often
+ * The Excel buttons in the report emails sent before the file itself was attached; new emails
+ * have none. No sign-in: the people who receive a report often
  * have no Hub account, so the long random token in the address is the key. It belongs to
  * one send, gives that send's two lists and nothing else, and stops working after
  * DOWNLOAD_DAYS or when the report is deleted.

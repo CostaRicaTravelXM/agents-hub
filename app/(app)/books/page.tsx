@@ -3,6 +3,7 @@ import { BookOpen } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
 import { listBooks } from "@/lib/hub/queries";
 import { Page, PageHeader } from "@/components/shell/app-shell";
+import { Tour } from "@/components/shell/tour";
 import { MediaCard } from "@/components/hub/media-card";
 import { EmptyState } from "@/components/ui/surface";
 
@@ -36,6 +37,7 @@ export default async function BooksPage() {
       ) : (
         <EmptyState icon={<BookOpen aria-hidden />} title="No books yet" body="Books appear here as soon as TravelXM publishes them." />
       )}
+      <Tour name="hub.books" />
     </Page>
   );
 }

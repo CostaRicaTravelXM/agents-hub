@@ -11,6 +11,7 @@
 
 import { PDFDocument } from 'pdf-lib';
 import type { OptimizeOptions, OptimizeResult, OptimizeStats } from '@/lib/tools/pdf/types';
+import { MAX_ASSUMED_PAGE_INCHES } from './budget';
 import { PRESETS } from './presets';
 import { release } from './images';
 import type { ProgressFn } from './smart';
@@ -66,7 +67,7 @@ export async function optimizeFlatten(
       // Match the Smart engine's resolution budget so a fallback does not visibly change
       // the result: clamp the declared page size to a realistic sheet, then apply the DPI.
       const longestPoints = Math.max(base.width, base.height);
-      const inches = Math.min(longestPoints / 72, 11.7);
+      const inches = Math.min(longestPoints / 72, MAX_ASSUMED_PAGE_INCHES);
       const targetLongest = Math.max(MIN_RENDER_EDGE, Math.round(inches * preset.dpi));
       const scale = targetLongest / longestPoints;
       const viewport = page.getViewport({ scale });

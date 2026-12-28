@@ -13,8 +13,9 @@ export async function generateMetadata({ params }: PageProps<"/verify/[code]">):
 
 export default async function VerifyPage({ params }: PageProps<"/verify/[code]">) {
   const { code } = await params;
-  const { data } = await createAnonClient().rpc("verify_certificate", { p_code: code });
-  const cert = data?.[0];
+  // An outage must not read as "Certificate not found".
+  const { data } = await createAnonClient().rpc("verify_certificate", { p_code: code }).throwOnError();
+  const cert = data[0];
 
   return (
     <div className="flex min-h-dvh flex-col">

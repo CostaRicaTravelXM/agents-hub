@@ -56,11 +56,11 @@ export function RichTextEditor({ value, onChange, label }: { value: unknown; onC
         aria-pressed={active}
         onClick={run}
         className={cn(
-          "grid size-9 place-items-center rounded-md transition-colors duration-120",
+          "grid size-11 place-items-center rounded-md transition-colors duration-120",
           active ? "bg-ink text-cloudy" : "text-body hover:bg-sunken",
         )}
       >
-        <Icon aria-hidden className="size-[18px] stroke-[1.75]" />
+        <Icon aria-hidden className="size-5 stroke-[1.75]" />
       </button>
     );
   };
@@ -106,7 +106,7 @@ export function RichTextEditor({ value, onChange, label }: { value: unknown; onC
               if (e.key === "Escape") setLinkUrl(null);
             }}
             placeholder="https://"
-            className="h-9 flex-1 rounded-md border border-control bg-card px-3 text-[14px] outline-none focus-visible:border-ink"
+            className="h-9 flex-1 rounded-md border border-control bg-card px-3 text-[15px] outline-none focus-visible:border-ink"
           />
           <button
             type="button"
@@ -114,7 +114,7 @@ export function RichTextEditor({ value, onChange, label }: { value: unknown; onC
               if (/^https?:\/\/.+/.test(linkUrl)) editor?.chain().focus().extendMarkRange("link").setLink({ href: linkUrl }).run();
               setLinkUrl(null);
             }}
-            className="h-9 rounded-md bg-primary px-3 font-ui text-[13px] font-semibold text-white hover:bg-primary-hover"
+            className="h-9 rounded-md bg-primary px-3 font-ui text-[15px] font-semibold text-white hover:bg-primary-hover"
           >
             Apply link
           </button>

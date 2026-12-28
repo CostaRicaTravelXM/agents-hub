@@ -25,3 +25,12 @@ export function storageClient() {
   });
   return { client, buckets: { private: read("R2_PRIVATE_BUCKET") || "academy-private", public: read("R2_PUBLIC_BUCKET") || "academy-public" } };
 }
+
+/** A client signed in as one account, so a test can ask the database exactly what that person may read (RLS applies). */
+export async function userClient(email: string, password: string) {
+  const read = localEnv();
+  const client = createClient(read("NEXT_PUBLIC_SUPABASE_URL"), read("NEXT_PUBLIC_SUPABASE_ANON_KEY"), { auth: { persistSession: false } });
+  const { error } = await client.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return client;
+}

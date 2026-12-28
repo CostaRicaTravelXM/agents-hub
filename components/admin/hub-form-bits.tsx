@@ -1,15 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
 import Image from "next/image";
-import { Trash2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { Field, Input, NativeSelect } from "@/components/ui/form";
-import { Confirm } from "@/components/ui/overlay";
-import { notify } from "@/components/ui/toast";
+import { Field, Input, NativeSelect, Switch } from "@/components/ui/form";
+import { RichTextEditor } from "@/components/admin/rich-text-editor";
 import { Uploader } from "@/components/admin/uploader";
-import { useCan } from "@/components/admin/permissions";
 import { mediaUrl } from "@/lib/media";
 import { slugify } from "@/lib/utils";
 
@@ -34,28 +29,71 @@ export function useSlug(initialTitle: string, initialSlug: string, isExisting: b
   };
 }
 
-export function TitleSlugFields({ s, base, titleLabel = "Title" }: { s: ReturnType<typeof useSlug>; base: string; titleLabel?: string }) {
+export function TitleField({ s, label = "Title" }: { s: ReturnType<typeof useSlug>; label?: string }) {
   return (
-    <>
-      <Field label={titleLabel} htmlFor="title">
-        <Input id="title" value={s.title} onChange={(e) => s.onTitle(e.target.value)} required />
-      </Field>
-      <Field label="URL slug" htmlFor="slug" hint={`${base}/${s.slug || "…"}`}>
-        <Input id="slug" value={s.slug} onChange={(e) => s.onSlug(e.target.value)} />
-      </Field>
-    </>
+    <Field label={label} htmlFor="title">
+      <Input id="title" value={s.title} onChange={(e) => s.onTitle(e.target.value)} required />
+    </Field>
+  );
+}
+
+/** The last part of the page's address. It writes itself from the title, so it lives in "More options". */
+export function SlugField({ s, base }: { s: ReturnType<typeof useSlug>; base: string }) {
+  return (
+    <Field label="Web address" htmlFor="slug" hint={`It follows the title by itself: ${base}/${s.slug || "…"}`}>
+      <Input id="slug" value={s.slug} onChange={(e) => s.onSlug(e.target.value)} />
+    </Field>
   );
 }
 
 export function StatusField({ value, onChange, hint }: { value: Status; onChange: (v: Status) => void; hint?: string }) {
   return (
-    <Field label="Status" htmlFor="status" hint={hint ?? "Only published items are visible to agents."}>
+    <Field label="Status" htmlFor="status" hint={hint ?? "Advisors only see what is published."}>
       <NativeSelect id="status" value={value} onChange={(e) => onChange(e.target.value as Status)}>
         <option value="draft">Draft</option>
         <option value="published">Published</option>
         <option value="archived">Archived</option>
       </NativeSelect>
     </Field>
+  );
+}
+
+/** An on/off choice with what it does beside it. The whole line can be pressed. */
+export function SwitchLine({ label, hint, checked, onChange }: { label: string; hint: string; checked: boolean; onChange: (on: boolean) => void }) {
+  return (
+    <label className="flex min-h-11 cursor-pointer items-center justify-between gap-4">
+      <span>
+        <span className="block font-ui text-[15px] font-semibold text-ink">{label}</span>
+        <span className="block text-[15px] text-muted">{hint}</span>
+      </span>
+      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+    </label>
+  );
+}
+
+/** The long text of a page, with its formatting buttons. */
+export function TextField({ label, name, value, onChange }: { label: string; name: string; value: unknown; onChange: (json: unknown) => void }) {
+  return (
+    <div className="space-y-2">
+      <p className="font-ui text-[15px] font-semibold text-ink">
+        {label} <span className="ml-1 font-normal text-muted">optional</span>
+      </p>
+      <RichTextEditor value={value} onChange={onChange} label={name} />
+    </div>
+  );
+}
+
+/** The Zoho form a FAM trip or an offer opens, and the words on its button. */
+export function InterestForm({ url, onUrl, label, onLabel, hint, labelHint }: { url: string; onUrl: (v: string) => void; label: string; onLabel: (v: string) => void; hint?: string; labelHint?: string }) {
+  return (
+    <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_200px]">
+      <Field label="Interest form link" htmlFor="cta_url" optional hint={hint ?? "A Zoho form. The advisor’s name and email are filled in for them."}>
+        <Input id="cta_url" type="url" inputMode="url" value={url} onChange={(e) => onUrl(e.target.value)} />
+      </Field>
+      <Field label="Button text" htmlFor="cta_label" optional hint={labelHint}>
+        <Input id="cta_label" value={label} onChange={(e) => onLabel(e.target.value)} maxLength={40} />
+      </Field>
+    </div>
   );
 }
 
@@ -101,70 +139,4 @@ export function PhotoField({
       />
     </div>
   );
-}
-
-/** Save button plus the delete confirmation, shared by every hub form. */
-export function FormFooter({
-  pending,
-  saveLabel,
-  error,
-  onDelete,
-  deleteTitle,
-  deleteBody,
-  afterDelete,
-}: {
-  pending: boolean;
-  saveLabel: string;
-  error: string | null;
-  onDelete?: () => Promise<{ ok: boolean; error?: string }>;
-  deleteTitle?: string;
-  deleteBody?: string;
-  afterDelete?: string;
-}) {
-  const router = useRouter();
-  // A new item needs Create, an existing one Edit; Delete is its own permission.
-  const canSave = useCan(usePathname().endsWith("/new") ? "create" : "update");
-  const canDelete = useCan("delete");
-  return (
-    <div className="space-y-4">
-      {error ? (
-        <p role="alert" className="text-[14px] text-danger">
-          {error}
-        </p>
-      ) : null}
-      <div className="flex flex-wrap items-center gap-3">
-        {canSave ? (
-          <Button type="submit" size="lg" loading={pending}>
-            {saveLabel}
-          </Button>
-        ) : (
-          <p className="text-[15px] text-muted">Your role cannot save changes here.</p>
-        )}
-        {onDelete && canDelete ? (
-          <Confirm
-            trigger={
-              <button type="button" className="inline-flex h-11 items-center gap-2 rounded-md px-3 font-ui text-[15px] font-semibold text-danger hover:bg-sunken">
-                <Trash2 aria-hidden className="size-5 stroke-[1.75]" /> Delete
-              </button>
-            }
-            title={deleteTitle ?? "Delete this item?"}
-            body={deleteBody ?? "Agents will no longer see it. This cannot be undone."}
-            confirmLabel="Delete"
-            destructive
-            onConfirm={async () => {
-              const r = await onDelete();
-              if (!r.ok) return void notify.error("Not deleted", { description: r.error });
-              notify.success("Deleted");
-              if (afterDelete) router.push(afterDelete);
-            }}
-          />
-        ) : null}
-      </div>
-    </div>
-  );
-}
-
-/** "2026-11-06" from a Date input, or "" when empty. */
-export function dateValue(v: string | null | undefined) {
-  return v ?? "";
 }

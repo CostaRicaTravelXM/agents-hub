@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { createClient } from "@supabase/supabase-js";
 import { adminClient } from "./admin-client";
-import { PASSWORD, signIn } from "./helpers";
+import { openAllFolds, openFold, PASSWORD, signIn } from "./helpers";
 import { LAYERS, LAYER_INTRO, LAYER_LABEL, type Layer } from "../../lib/hub/essentials";
 
 /**
@@ -281,7 +281,7 @@ test("an admin adds the Amazon link, and the advisor then sees the buttons", asy
   await expect(page.getByRole("heading", { level: 1, name: "Travel Essentials" })).toBeVisible();
   // Search finds it; the list says it has no link yet.
   await page.getByRole("searchbox", { name: "Search collections" }).fill(`E2E admin ${stamp}`);
-  await page.getByRole("button", { name: "Search" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page).toHaveURL(/q=E2E/);
   const line = page.getByRole("row").filter({ hasText: row.title });
   await expect(line).toHaveCount(1);
@@ -290,7 +290,7 @@ test("an admin adds the Amazon link, and the advisor then sees the buttons", asy
   await expect(page).toHaveURL(new RegExp(`/admin/travel-essentials/${row.id}$`));
 
   // Only Amazon addresses are accepted.
-  const link = page.getByLabel("Amazon list link");
+  const link = page.getByRole("textbox", { name: "Amazon list link" });
   await link.fill("https://www.amazon.com.evil.example/hz/wishlist/ls/1");
   await expect(page.getByText("That is not an Amazon link.", { exact: false }).first()).toBeVisible();
   await page.getByRole("button", { name: "Save collection" }).click();
@@ -301,6 +301,7 @@ test("an admin adds the Amazon link, and the advisor then sees the buttons", asy
   // A real link and an edit to the guide save together.
   await link.fill(LINK);
   await page.getByLabel("One line for the card").fill("Edited by the admin.");
+  await openAllFolds(page);
   await page.getByLabel("Product 1", { exact: true }).first().fill("Edited rain jacket");
   await page.getByRole("button", { name: "Save collection" }).click();
   await expect(page.getByText("Collection saved")).toBeVisible();
@@ -330,7 +331,8 @@ test("an admin creates a collection from nothing and it appears for advisors", a
   await page.goto("/admin/travel-essentials/new");
   const title = `E2E made ${stamp}`;
   await page.getByLabel("Title", { exact: true }).fill(title);
-  await page.getByLabel("URL slug").fill(`e2e-made-${stamp}`);
+  await openFold(page);
+  await page.getByLabel("Web address").fill(`e2e-made-${stamp}`);
   await page.getByLabel("Kind of list").selectOption("region");
   await page.getByLabel("One line for the card").fill("Made in the admin screen.");
   await page.getByLabel("The place or activity").fill("First paragraph.\n\nSecond paragraph.");

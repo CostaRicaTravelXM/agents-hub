@@ -5,30 +5,8 @@ import { Check, Copy, ExternalLink as ExternalIcon, Send } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { notify } from "@/components/ui/toast";
+import { copyText } from "@/lib/clipboard";
 import { cn } from "@/lib/utils";
-
-/** Puts text on the clipboard. Falls back to the old selection trick where the modern way is refused. */
-async function copyText(text: string): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(text);
-    return true;
-  } catch {
-    try {
-      const area = document.createElement("textarea");
-      area.value = text;
-      area.setAttribute("readonly", "");
-      area.style.position = "fixed";
-      area.style.opacity = "0";
-      document.body.appendChild(area);
-      area.select();
-      const ok = document.execCommand("copy");
-      area.remove();
-      return ok;
-    } catch {
-      return false;
-    }
-  }
-}
 
 // The outgoing words leave quickly and the incoming ones follow just behind, so the two never read on top of each other.
 const face = "col-start-1 row-start-1 inline-flex items-center gap-2 transition-[opacity,scale] ease-standard";

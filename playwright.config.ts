@@ -5,8 +5,19 @@ import { defineConfig, devices } from "@playwright/test";
  *   npm run db:reset && npm run seed && npm run test:e2e
  * Uses the installed Chrome (PW_CHANNEL=chromium to use Playwright's own build).
  */
+/**
+ * agent-verification.spec.ts and quotes.spec.ts test the old Agents Portal on
+ * port 3001. The owner confirmed (Dec 2026) that the Portal is no longer used, so
+ * they are left out of the default run; the files stay. E2E_PORTAL=1 runs them
+ * again, with the Portal started on 3001. (hub-quotes.spec.ts is the Hub's own
+ * quotes and always runs.)
+ */
+const PORTAL_SPECS = /[\\/](agent-verification|quotes)\.spec\.ts$/;
+const retired = process.env.E2E_PORTAL ? [] : [PORTAL_SPECS];
+
 export default defineConfig({
   testDir: "tests/e2e",
+  globalTeardown: "./tests/e2e/global-teardown.ts",
   timeout: 90_000,
   expect: { timeout: 15_000 },
   fullyParallel: false,
@@ -23,7 +34,7 @@ export default defineConfig({
     {
       name: "desktop",
       use: { ...devices["Desktop Chrome"], channel: process.env.PW_CHANNEL ?? "chrome", viewport: { width: 1440, height: 900 } },
-      testIgnore: /(mobile|reader-mobile)\.spec\.ts/,
+      testIgnore: [/(mobile|reader-mobile)\.spec\.ts/, ...retired],
     },
     {
       name: "mobile",

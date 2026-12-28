@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
+import { hubToday } from "@/lib/hub/today";
 
 const twMerge = extendTailwindMerge({
   extend: {
@@ -45,10 +46,24 @@ export function formatClock(totalSeconds: number): string {
   return `${h ? `${h}:` : ""}${mm}:${String(sec).padStart(2, "0")}`;
 }
 
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
 export function formatDate(value: string | Date | null | undefined, opts?: Intl.DateTimeFormatOptions): string {
   if (!value) return "";
   const d = typeof value === "string" ? new Date(value) : value;
-  return d.toLocaleDateString("en-US", opts ?? { month: "short", day: "numeric", year: "numeric" });
+  const format = opts ?? { month: "short", day: "numeric", year: "numeric" };
+  // A date with no time ("2026-12-21") is that calendar day everywhere. Read in a
+  // time zone west of UTC it would show as the day before. A moment is shown on its
+  // day in Costa Rica: the server runs on UTC, where the evening is already tomorrow.
+  const dateOnly = typeof value === "string" && DATE_ONLY.test(value);
+  return d.toLocaleDateString("en-US", dateOnly ? { ...format, timeZone: "UTC" } : { timeZone: "America/Costa_Rica", ...format });
+}
+
+/** "Dec 24" for a day this year, "Jan 5, 2027" for any other year. For a date column (YYYY-MM-DD). */
+export function formatShortDate(value: string | null | undefined, now: Date = new Date()): string {
+  if (!value) return "";
+  const thisYear = hubToday(now).slice(0, 4);
+  return formatDate(value, value.slice(0, 4) === thisYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
 export function formatNumber(n: number | null | undefined): string {
@@ -83,8 +98,14 @@ export function initials(fullName: string | null | undefined): string {
   return (parts[0][0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
-/** Only allow same-origin relative redirects. */
+/** Request header set by proxy.ts with the path and query that were asked for. */
+export const REQUESTED_PATH_HEADER = "x-hub-requested-path";
+
+/**
+ * Only allow same-origin relative redirects. Browsers read "\" as "/" and drop tabs and
+ * line breaks from an address, so "/\evil.com" and "/<tab>/evil.com" are "//evil.com".
+ */
 export function safeNext(next: string | null | undefined, fallback = "/dashboard"): string {
-  if (!next || !next.startsWith("/") || next.startsWith("//") || next.startsWith("/\\")) return fallback;
+  if (!next || !/^\/(?![/\\])[^\u0000-\u001f\u007f]*$/.test(next)) return fallback;
   return next;
 }

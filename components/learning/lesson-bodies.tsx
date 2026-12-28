@@ -6,6 +6,7 @@ import { ArrowRight, Check, Download, ExternalLink, FileDown, FileText } from "l
 import { completeLesson } from "@/app/actions/learning";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
+import { keepPage } from "@/lib/keep-page";
 import { formatBytes } from "@/lib/utils";
 
 export function CompleteControl({
@@ -28,7 +29,7 @@ export function CompleteControl({
   const complete = () =>
     start(async () => {
       setCompleted(true); // optimistic
-      const res = await completeLesson(lessonId);
+      const res = await keepPage(completeLesson)(lessonId);
       if (!res.ok) {
         setCompleted(false);
         notify.error("Could not save your progress", { description: res.error });
@@ -83,6 +84,8 @@ export function PdfLesson({
   completed: boolean;
   nextHref?: string | null;
 }) {
+  // Both ask for a fresh link: the one in `viewUrl` stops working two hours after the page was opened.
+  const openHref = `/api/media/lesson/${lessonId}?kind=file&redirect=1`;
   const downloadHref = `/api/media/lesson/${lessonId}?kind=file&mode=download&redirect=1`;
   return (
     <div className="space-y-5">
@@ -100,7 +103,7 @@ export function PdfLesson({
       </div>
       <div className="flex flex-wrap gap-3">
         <Button asChild variant="secondary">
-          <a href={viewUrl} target="_blank" rel="noopener noreferrer">
+          <a href={openHref} target="_blank" rel="noopener noreferrer">
             <ExternalLink aria-hidden /> Open PDF
           </a>
         </Button>

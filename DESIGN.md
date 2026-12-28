@@ -360,13 +360,35 @@ Large, pill-shaped and unambiguous; every one says what it does in words.
 - **One source:** a single list feeds the sidebar, the tab bar, the More sheet and the Home tiles, so a new module appears in all of them.
 - **Bottom bar (below 1024px):** a floating ink bar, 68px high and at most 520px wide, 8 to 12px from the screen edges and 12px above the safe area. Five labelled tabs: Home, Learning, Trips, More, Profile. Each is 60px high, with a 22px icon above a 13px word that never wraps. Inactive is white at 80%; active is a white pill with ink text. The pill is one shared element: when a tab is tapped it stretches toward it, leading edge first (220ms) and trailing edge after (360ms, 60ms later), on the standard curve, before the next page has loaded.
 - **More sheet:** a bottom sheet on phones and a centred dialog from 768px, with tiles at least 76px high holding a 48px tinted icon well, a 16px name and a 15px sentence. External destinations say "Opens in a new tab" in words.
-- **Sidebar (from 1024px):** 48px pill rows with 16px semibold text and 20px icons. Active is an ink pill with white text; hover is Sunken Grey. External links carry an icon and hidden "(opens in a new tab)" text. The account menu sits at the foot.
+- **Sidebar (from 1024px):** 48px pill rows with 16px semibold text and 20px icons. Active is an ink pill with white text; hover is Sunken Grey. External links carry an icon and hidden "(opens in a new tab)" text. The sidebar holds links only.
+- **Bell and account (top right):** the bell floats 12px from the top and 20px from the right on every page. From 1024px the account sits to its right, nearest the window edge: a 48px round button showing only the picture or the initials, with the bell's border, shadow and ink hover. Its menu opens below with the name and email at the top, then Profile, Certificates and Sign out. Below 1024px the account is the Profile tab and the button is not shown. Admin pages start 76px down from 1024px so their own buttons never sit under the pair.
+
+- **Admin menu, Simple or Advanced:** Admin has more areas than most people use, so its menu shows the everyday ones (My day, Quotes, Agents, Notifications, Home, and the editors of a role that writes content) until the person presses **Advanced**. The switch stays in sight at the end of the menu, on a computer and in the phone's sheet, with one sentence saying what the other choice does. An Advanced page that is open always has its line. The choice tidies the menu and nothing else.
+
+### Admin Editors
+Every "add or edit" screen of Admin has the same four parts (`components/admin/editor.tsx`). A person who has used one knows them all.
+- **What is needed first.** The required fields and what most people fill in, with the photo at the side from 1024px.
+- **More options.** One closed line under them, at least 64px high. It names what is inside and ticks what is already filled in, so nothing filled in is hidden. It opens by itself when the problem is in it.
+- **One Save, always in sight.** A white bar fixed to the bottom of the screen holds the only solid button. Beside it, in words with an icon: "All saved", "Not saved yet", or what has to be fixed. A failed save scrolls to the first field with a problem and focuses it. Leaving with something not saved asks first.
+- **More.** A menu in the page header for what is done rarely. Deleting is always here, in the danger colour, and always asks.
+
+Short lists edited in a dialog (links, categories, saved replies) and one-line "add" rows keep their own button: a bar would weigh more than the form. A longer explanation goes in the "?" help bubble beside its label, never in a paragraph above the field.
+
+### Empty Lists
+A Sunken Grey panel with a white icon circle. A list with nothing in it yet says what it is for and offers the button that starts it, to whoever may press it. A search that finds nothing says "Nothing found" and offers "Show the whole list".
 
 ### Dialogs and Sheets
 White with raised shadow over a 50% ink scrim. Three shapes: a centred dialog (24px corners, at most 560px), a sheet that rises from the bottom on phones with 32px top corners and at most 88% of the screen height, and a panel that rises on phones and slides from the right at 440px from 768px. The close button is always a visible 44px Sunken Grey circle. Toasts are white and rise above the bottom bar, with a round tone glyph and plain words.
 
+Never the browser's own box: no `alert`, `confirm` or `prompt` (eslint `no-alert` stops them). A question is `Confirm`, a message is a toast. The one exception is closing or reloading a tab with unsaved changes, where browsers allow no other box.
+
 ### Media Card
 The card every hub module uses. The photo comes first (16:10 by default, 24px corners, no card chrome around it), then a 20px title, one 15px line of context, and a footer that says what tapping does beside a 44px ink arrow circle. The whole card is the link. On hover the photo zooms 4% and the arrow nudges right; neither carries information. Videos add a 56px Deep Lime play circle. Course cards share this anatomy and add a progress bar or a Completed badge.
+
+### Home Banners
+Pictures the team chooses in Admin > Home, cropped from the centre to fill their slot (`object-fit: cover`), with 24px corners from 1024px. The **top banner** holds one to eight slides and scrolls with the page: edge to edge at the very top below 1024px, and under the 72px bell strip from 1024px; a quarter as tall as it is wide, never under 120px or over 240px, never wider than 1920px. The **right banner** is fixed to the window from 1280px (260px wide, 300px from 1536px), level with the top banner and ending 20px above the bottom; Home keeps clear of it with padding, and below 1280px it is not shown. Artwork is 2880 x 720 with a 1800 x 320 safe zone, and 600 x 2400 with a 460 x 1100 safe zone. No banner, or a picture that fails to load, leaves no slot.
+
+With two slides or more the top banner is a **carousel**. Each slide stays for the seconds the team chose (3 to 30, 6 unless changed) and may have a link and a last day. Below it, one dot per slide and a Pause button. It holds still while the pointer or the focus is on it, while the tab is in the background and after Pause; with reduced motion it never moves by itself and slides change without travelling. A finger swipes it, and the arrow keys step through it.
 
 ### Module Tile
 One module on Home: at least 148px high (172px from 768px), white with a hairline that turns ink on hover. A 48 to 56px tinted icon well sits above the module's name (17px, 20px from 768px) and one line saying how much is inside or what it is. Folders in the marketing browser use the same construction.

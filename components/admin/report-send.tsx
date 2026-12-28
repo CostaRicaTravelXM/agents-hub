@@ -8,12 +8,11 @@ import { NativeSelect, Switch } from "@/components/ui/form";
 import { DateRangePicker, formatDayString, type DayRange } from "@/components/ui/date-range";
 import { Confirm } from "@/components/ui/overlay";
 import { notify } from "@/components/ui/toast";
+import { Fold } from "@/components/admin/editor";
 import { useCan } from "@/components/admin/permissions";
+import { keepPage } from "@/lib/keep-page";
 
-/** How long the Excel buttons of a sent report keep working (lib/reports/run.ts). */
-const DOWNLOAD_DAYS = 90;
-
-type Preset = "current" | "last";
+type Preset = "current" | "last" | "all";
 type Choice = Preset | "custom";
 
 /** The saved report as it would be emailed now, with a test send and a send to the whole list. */
@@ -25,6 +24,7 @@ export function ReportSend({
   today,
   canSend,
   canSendAll,
+  everythingNext,
 }: {
   id: string;
   recipients: string[];
@@ -35,8 +35,10 @@ export function ReportSend({
   canSend: boolean;
   /** Sending to the whole list needs the Edit permission; a test to yourself does not. */
   canSendAll: boolean;
+  /** The next email covers everything, so the preview starts there. */
+  everythingNext: boolean;
 }) {
-  const [choice, setChoice] = useState<Choice>("current");
+  const [choice, setChoice] = useState<Choice>(everythingNext ? "all" : "current");
   const [range, setRange] = useState<DayRange | null>(null);
   const [testing, startTest] = useTransition();
   // Bumped after a send so the frame reloads with fresh numbers.
@@ -45,11 +47,11 @@ export function ReportSend({
   const waiting = choice === "custom" && !range;
   const query = choice === "custom" ? (range ? `period=custom&from=${range.from}&to=${range.to}` : null) : `period=${choice}`;
   const src = query ? `/api/admin/reports/${id}/preview?${query}&v=${version}` : null;
-  const covers = choice === "custom" ? (range ? (range.from === range.to ? formatDayString(range.from) : `${formatDayString(range.from)} to ${formatDayString(range.to)}`) : "") : periods[choice];
+  const covers = choice === "custom" ? (range ? (range.from === range.to ? formatDayString(range.from) : `${formatDayString(range.from)} to ${formatDayString(range.to)}`) : "") : choice === "all" ? "everything since the Hub opened" : periods[choice];
 
   const send = async (test: boolean) => {
     if (choice === "custom" && !range) return;
-    const r = await sendReport(id, choice === "custom" ? range! : choice, test);
+    const r = await keepPage(sendReport)(id, choice === "custom" ? range! : choice, test);
     if (!r.ok) return void notify.error("Not sent", { description: r.error });
     notify.success(test ? "Test sent" : "Report sent", { description: test ? `Check ${yourEmail}.` : `Sent to ${recipients.length === 1 ? recipients[0] : `${recipients.length} addresses`}.` });
     setVersion((v) => v + 1);
@@ -65,6 +67,7 @@ export function ReportSend({
           <NativeSelect id="report-period" value={choice} onChange={(e) => setChoice(e.target.value as Choice)}>
             <option value="current">This period so far ({periods.current})</option>
             <option value="last">Last full period ({periods.last})</option>
+            <option value="all">Everything since the Hub opened</option>
             <option value="custom">Dates I choose</option>
           </NativeSelect>
         </div>
@@ -85,7 +88,7 @@ export function ReportSend({
         {canSendAll ? (
           <Confirm
             trigger={
-              <Button type="button" disabled={!canSend || waiting}>
+              <Button type="button" variant="secondary" disabled={!canSend || waiting}>
                 <Send aria-hidden /> Send now
               </Button>
             }
@@ -99,23 +102,21 @@ export function ReportSend({
       {src ? (
         <>
           <iframe key={src} src={src} title="Report preview" sandbox="" className="h-[720px] w-full rounded-md border border-line bg-sunken" />
-          <div>
-            <p className="font-ui text-[15px] font-semibold text-ink">Download for this period</p>
-            <ul className="mt-2 space-y-2">
+          <Fold label="Download" note="The Excel file and the report itself, for these dates">
+            <ul className="space-y-1">
               {[
-                { href: `/api/admin/reports/${id}/export?${query}&list=graduates`, label: "Excel: agents who completed everything" },
-                { href: `/api/admin/reports/${id}/export?${query}&list=completions`, label: "Excel: everyone who completed something in this period" },
-                { href: `${src}&download=1`, label: "This report as an HTML file" },
+                { href: `/api/admin/reports/${id}/export?${query}`, label: "The Excel file" },
+                { href: `${src}&download=1`, label: "The report as a web page file" },
               ].map((d) => (
                 <li key={d.label}>
-                  <a href={d.href} className="inline-flex items-center gap-2 font-ui text-[15px] font-semibold text-link hover:text-link-hover">
+                  <a href={d.href} className="inline-flex min-h-11 items-center gap-2 font-ui text-[15px] font-semibold text-link hover:text-link-hover">
                     <Download aria-hidden className="size-5 shrink-0 stroke-[1.75]" /> {d.label}
                   </a>
                 </li>
               ))}
             </ul>
-            <p className="mt-2 text-[15px] text-muted">The email has the same two Excel buttons, one under each list. They work for {DOWNLOAD_DAYS} days without signing in.</p>
-          </div>
+            <p className="mt-2 text-[15px] text-muted">The email carries this same Excel file. It has phone numbers and addresses, so send it only to people who should see them.</p>
+          </Fold>
         </>
       ) : (
         <p className="rounded-md bg-sunken px-5 py-8 text-center text-[16px] text-muted">Choose the first and the last day to see the report for those dates.</p>
@@ -137,7 +138,7 @@ export function ReportToggle({ id, enabled, name }: { id: string; enabled: boole
       onCheckedChange={(next) =>
         start(async () => {
           setOn(next);
-          const r = await setReportEnabled(id, next);
+          const r = await keepPage(setReportEnabled)(id, next);
           if (!r.ok) {
             setOn(!next);
             return void notify.error("Not changed", { description: r.error });

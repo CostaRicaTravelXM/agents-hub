@@ -1,15 +1,13 @@
 "use client";
 
 import * as React from "react";
-import { AlertDialog as RAlert, Dialog as RDialog, DropdownMenu as RMenu, Tabs as RTabs, Tooltip as RTooltip } from "radix-ui";
+import { AlertDialog as RAlert, Dialog as RDialog, DropdownMenu as RMenu } from "radix-ui";
 import { X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useEdgeFade } from "@/components/ui/scroll-rail";
 
 /* ---------- Dialog / Sheet ---------- */
 export const Dialog = RDialog.Root;
 export const DialogTrigger = RDialog.Trigger;
-export const DialogClose = RDialog.Close;
 
 export function DialogContent({
   title,
@@ -79,34 +77,42 @@ export function DialogContent({
 }
 
 /* ---------- Confirm (alert dialog) ---------- */
+/** Opened by its `trigger`, or by the parent with `open` and `onOpenChange`. */
 export function Confirm({
   trigger,
+  open: openHere,
+  onOpenChange,
   title,
   body,
   confirmLabel = "Confirm",
+  cancelLabel = "Cancel",
   destructive,
   onConfirm,
 }: {
-  trigger: React.ReactNode;
+  trigger?: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   title: string;
   body?: string;
   confirmLabel?: string;
+  cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => void | Promise<void>;
 }) {
   const [pending, startTransition] = React.useTransition();
-  const [open, setOpen] = React.useState(false);
+  const [openSelf, setOpenSelf] = React.useState(false);
+  const setOpen = onOpenChange ?? setOpenSelf;
   return (
-    <RAlert.Root open={open} onOpenChange={setOpen}>
-      <RAlert.Trigger asChild>{trigger}</RAlert.Trigger>
+    <RAlert.Root open={openHere ?? openSelf} onOpenChange={setOpen}>
+      {trigger ? <RAlert.Trigger asChild>{trigger}</RAlert.Trigger> : null}
       <RAlert.Portal>
         <RAlert.Overlay className="xm-scrim fixed inset-0 z-50 data-[state=open]:animate-[xm-fade_200ms_var(--ease-standard)]" />
         <RAlert.Content className="fixed top-1/2 left-1/2 z-50 w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 rounded-lg bg-card p-6 shadow-raised data-[state=open]:animate-[xm-pop_200ms_var(--ease-standard)]">
           <RAlert.Title className="xm-subtitle-sm">{title}</RAlert.Title>
           {body ? <RAlert.Description className="mt-2 text-[15px] text-muted">{body}</RAlert.Description> : null}
-          <div className="mt-6 flex justify-end gap-3">
+          <div className="mt-6 flex flex-wrap justify-end gap-3">
             <RAlert.Cancel className="inline-flex h-12 items-center rounded-pill px-5 font-ui text-[16px] font-semibold whitespace-nowrap text-ink transition-[background-color,scale] duration-120 ease-standard hover:bg-sunken active:scale-[.98]">
-              Cancel
+              {cancelLabel}
             </RAlert.Cancel>
             <button
               type="button"
@@ -128,52 +134,6 @@ export function Confirm({
         </RAlert.Content>
       </RAlert.Portal>
     </RAlert.Root>
-  );
-}
-
-/* ---------- Tabs ---------- */
-export const Tabs = RTabs.Root;
-export function TabsList({ className, ...props }: React.ComponentProps<typeof RTabs.List>) {
-  const ref = useEdgeFade<HTMLDivElement>();
-  return (
-    <RTabs.List
-      ref={ref}
-      className={cn("xm-fade-x scrollbar-none flex gap-6 overflow-x-auto border-b border-line", className)}
-      {...props}
-    />
-  );
-}
-export function TabsTrigger({ className, ...props }: React.ComponentProps<typeof RTabs.Trigger>) {
-  return (
-    <RTabs.Trigger
-      className={cn(
-        "relative -mb-px h-11 shrink-0 font-ui text-[15px] font-semibold text-muted transition-colors duration-120 ease-standard hover:text-ink",
-        "after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:origin-left after:scale-x-0 after:bg-primary after:transition-transform after:duration-200 after:ease-standard",
-        "data-[state=active]:text-ink data-[state=active]:after:scale-x-100",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-export const TabsContent = RTabs.Content;
-
-/* ---------- Tooltip ---------- */
-export function Tooltip({ content, children }: { content: string; children: React.ReactNode }) {
-  return (
-    <RTooltip.Provider delayDuration={300}>
-      <RTooltip.Root>
-        <RTooltip.Trigger asChild>{children}</RTooltip.Trigger>
-        <RTooltip.Portal>
-          <RTooltip.Content
-            sideOffset={6}
-            className="z-50 max-w-60 rounded-md bg-inverse px-2.5 py-1.5 text-[15px] text-cloudy shadow-raised data-[state=delayed-open]:animate-[xm-fade_120ms_var(--ease-standard)]"
-          >
-            {content}
-          </RTooltip.Content>
-        </RTooltip.Portal>
-      </RTooltip.Root>
-    </RTooltip.Provider>
   );
 }
 
@@ -199,7 +159,7 @@ export function MenuItem({ className, ...props }: React.ComponentProps<typeof RM
   return (
     <RMenu.Item
       className={cn(
-        "flex h-11 cursor-pointer items-center gap-2.5 rounded-md px-3 text-[15px] text-ink outline-none select-none data-[highlighted]:bg-sunken [&_svg]:size-5 [&_svg]:stroke-[1.75] [&_svg]:text-muted",
+        "flex h-11 cursor-pointer items-center gap-2.5 rounded-md px-3 text-[15px] text-ink outline-none select-none data-[disabled]:cursor-default data-[disabled]:opacity-[.42] data-[highlighted]:bg-sunken [&_svg]:size-5 [&_svg]:stroke-[1.75] [&_svg]:text-muted",
         className,
       )}
       {...props}

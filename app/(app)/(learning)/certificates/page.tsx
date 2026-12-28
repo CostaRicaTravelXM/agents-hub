@@ -30,7 +30,8 @@ export default async function CertificatesPage() {
               <article className="overflow-hidden rounded-lg bg-card shadow-card">
                 <CertificateArt
                   titleAs="h2"
-                  name={c.recipient_name}
+                  // Their name as it is today, like verify_certificate() does for the PDF and the check page.
+                  name={viewer.profile.full_name?.trim() || c.recipient_name}
                   courseTitle={c.course_title}
                   issued={formatDate(c.issued_at, { month: "long", day: "numeric", year: "numeric" })}
                   code={c.code}

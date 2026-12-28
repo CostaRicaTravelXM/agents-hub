@@ -9,8 +9,9 @@ export const runtime = "nodejs";
 /** Certificate PDF. Anyone holding a valid code can download it, the same as the public verify page. */
 export async function GET(request: NextRequest, ctx: RouteContext<"/api/certificates/[code]">) {
   const { code } = await ctx.params;
-  const { data } = await createAnonClient().rpc("verify_certificate", { p_code: code });
-  const cert = data?.[0];
+  const { data, error } = await createAnonClient().rpc("verify_certificate", { p_code: code });
+  if (error) return NextResponse.json({ error: "The certificate could not be loaded. Please try again in a moment." }, { status: 503 });
+  const cert = data[0];
   if (!cert) return NextResponse.json({ error: "Certificate not found" }, { status: 404 });
 
   const pdf = await renderCertificate({
@@ -26,7 +27,8 @@ export async function GET(request: NextRequest, ctx: RouteContext<"/api/certific
     headers: {
       "Content-Type": "application/pdf",
       "Content-Disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
-      "Cache-Control": "private, max-age=3600",
+      // Not kept: it must show the advisor's name right after a correction.
+      "Cache-Control": "private, no-store",
     },
   });
 }

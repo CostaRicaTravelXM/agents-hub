@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { adminClient } from "./admin-client";
+import { createTestCourse } from "./course-fixture";
 import { signIn } from "./helpers";
 import { courses } from "../../scripts/seed-content.mts";
 
@@ -63,5 +64,56 @@ test("a lesson with a video link plays in the same big frame and is completed by
     await expect(page.locator("main").getByText("Lesson complete")).toBeVisible();
   } finally {
     await db.from("courses").delete().eq("id", course!.id);
+  }
+});
+
+test("only what was played counts, and the page says when it is not being saved", async ({ page }) => {
+  const course = await createTestCourse();
+  try {
+    await signIn(page, "agent@travelxm.test");
+    await page.goto(`/learn/${course.slug}/${course.videoLessonId}`);
+    const video = page.locator("video");
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration)).toBeGreaterThan(15);
+
+    // Jumping to the last seconds and letting it end is not watching it.
+    const saved = page.waitForResponse((r) => r.url().endsWith("/api/progress") && r.request().method() === "POST");
+    await video.evaluate(async (v: HTMLVideoElement) => {
+      v.muted = true;
+      v.currentTime = v.duration - 2;
+      await v.play();
+    });
+    await saved;
+    await expect(page.getByRole("button", { name: "Replay" })).toBeVisible();
+    await expect(page.getByText(/watch 90% to complete/)).toBeVisible();
+
+    // Two sends in a row that fail bring the warning; the next one that works takes it away.
+    const warning = page.getByText("Your progress is not being saved");
+    await page.route("**/api/progress", (route) => route.abort("internetdisconnected"));
+    for (let i = 0; i < 2; i++) {
+      const failed = page.waitForEvent("requestfailed", (r) => r.url().endsWith("/api/progress"));
+      await page.evaluate(() => window.dispatchEvent(new Event("online")));
+      await failed;
+    }
+    await expect(warning).toBeVisible();
+    await page.unroute("**/api/progress");
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await expect(warning).toHaveCount(0);
+  } finally {
+    await course.remove();
+  }
+});
+
+test("a quiz with no questions says so", async ({ page }) => {
+  const course = await createTestCourse();
+  try {
+    const db = adminClient();
+    const { data: quiz } = await db.from("quizzes").select("id").eq("lesson_id", course.quizLessonId).single();
+    await db.from("quiz_questions").delete().eq("quiz_id", quiz!.id);
+    await signIn(page, "agent@travelxm.test");
+    await page.goto(`/learn/${course.slug}/${course.quizLessonId}`);
+    await expect(page.getByText("This quiz has no questions yet.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Start quiz" })).toHaveCount(0);
+  } finally {
+    await course.remove();
   }
 });

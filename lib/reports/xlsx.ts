@@ -1,6 +1,6 @@
 /**
  * A small Excel (.xlsx) writer: a bold header row that stays in place while scrolling, set
- * column widths, text, numbers and dates. Text is always written as text, so a name that
+ * column widths, text, numbers and dates, and coloured rows. Text is always written as text, so a name that
  * starts with "=" can never run as a formula. No I/O.
  */
 import { strToU8, zipSync } from "fflate";
@@ -11,6 +11,8 @@ export type Sheet = {
   name: string;
   columns: { header: string; width: number }[];
   rows: Cell[][];
+  /** The rows to colour, by their place in `rows`. */
+  highlight?: Set<number>;
 };
 
 const XML_HEAD = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>`;
@@ -20,7 +22,7 @@ const PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships";
 const TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml";
 /** Excel's limit for one cell. */
 const MAX_TEXT = 32767;
-const STYLE = { header: 1, date: 2 };
+const STYLE = { header: 1, date: 2, marked: 3, markedDate: 4 };
 
 const xml = (v: string) =>
   v
@@ -41,8 +43,9 @@ const serialDay = (d: Date) => Math.floor(d.getTime() / 86400_000) + 25569;
 
 function cell(value: Cell, ref: string, style = 0): string {
   const s = style ? ` s="${style}"` : "";
-  if (value === null || value === undefined || value === "") return "";
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : `<c r="${ref}" s="${STYLE.date}"><v>${serialDay(value)}</v></c>`;
+  // An empty cell of a coloured row is still written, so the colour runs across.
+  if (value === null || value === undefined || value === "") return style === STYLE.marked ? `<c r="${ref}"${s}/>` : "";
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? "" : `<c r="${ref}" s="${style === STYLE.marked ? STYLE.markedDate : STYLE.date}"><v>${serialDay(value)}</v></c>`;
   if (typeof value === "number") return Number.isFinite(value) ? `<c r="${ref}"${s}><v>${value}</v></c>` : "";
   return `<c r="${ref}" t="inlineStr"${s}><is><t xml:space="preserve">${xml(value)}</t></is></c>`;
 }
@@ -54,10 +57,10 @@ function sheetXml(sheet: Sheet, first: boolean): string {
     sheet.columns.map((c) => c.header),
     1,
     STYLE.header,
-  )}${sheet.rows.map((r, i) => row(r, i + 2)).join("")}</sheetData></worksheet>`;
+  )}${sheet.rows.map((r, i) => row(r, i + 2, sheet.highlight?.has(i) ? STYLE.marked : 0)).join("")}</sheetData></worksheet>`;
 }
 
-const STYLES = `${XML_HEAD}<styleSheet xmlns="${MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="mmm d, yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs></styleSheet>`;
+const STYLES = `${XML_HEAD}<styleSheet xmlns="${MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="mmm d, yyyy"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFFFE28A"/><bgColor indexed="64"/></patternFill></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyAlignment="1"><alignment horizontal="left"/></xf><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="164" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyAlignment="1"><alignment horizontal="left"/></xf></cellXfs></styleSheet>`;
 
 export const XLSX_MIME = `${TYPE}.sheet`;
 

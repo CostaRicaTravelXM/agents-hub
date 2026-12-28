@@ -29,6 +29,7 @@ const reportSchema = z.object({
     .optional()
     .transform((v) => v || null),
   enabled: z.boolean(),
+  everything_next: z.boolean(),
 });
 
 export type ReportInput = z.input<typeof reportSchema>;
@@ -81,7 +82,7 @@ export async function setReportEnabled(id: string, enabled: boolean): Promise<Re
 }
 
 const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
-const periodChoice = z.union([z.enum(["current", "last"]), z.object({ from: dayString, to: dayString })]);
+const periodChoice = z.union([z.enum(["current", "last", "all"]), z.object({ from: dayString, to: dayString })]);
 
 /**
  * Sends the saved report right away: to the admin alone (`test`), or to everyone on its list.

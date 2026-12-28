@@ -10,7 +10,7 @@ import { env } from "@/lib/env";
 import { flushOutbox } from "@/lib/hub/email-outbox";
 import type { Tables } from "@/lib/database.types";
 
-export type BellItem = Pick<Tables<"hub_notifications">, "id" | "kind" | "title" | "body" | "href" | "read_at" | "created_at">;
+export type BellItem = Pick<Tables<"hub_notifications">, "id" | "kind" | "title" | "body" | "href" | "read_at" | "created_at" | "updates">;
 export type BellState = { items: BellItem[]; unread: number; total: number };
 
 /** The notifications of the signed-in person, newest first: the first ones for the bell, or one page of the full list. */
@@ -20,15 +20,17 @@ export async function loadNotifications(limit = 15, page = 1): Promise<BellState
   const supabase = await createClient();
   const size = Math.max(1, Math.min(Math.trunc(limit) || 15, 100));
   const from = (Math.max(1, Math.min(Math.trunc(page) || 1, 100_000)) - 1) * size;
-  const [{ data, count: total }, { count }] = await Promise.all([
+  const [{ data, count: total, error }, { count }] = await Promise.all([
     supabase
       .from("hub_notifications")
-      .select("id, kind, title, body, href, read_at, created_at", { count: "exact" })
+      .select("id, kind, title, body, href, read_at, created_at, updates", { count: "exact" })
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .range(from, from + size - 1),
-    supabase.from("hub_notifications").select("id", { count: "exact", head: true }).is("read_at", null),
+    supabase.from("hub_notifications").select("id", { count: "exact", head: true }).is("read_at", null).throwOnError(),
   ]);
+  // PGRST103: a page past the last one, which is only empty.
+  if (error && error.code !== "PGRST103") throw error;
   return { items: data ?? [], unread: count ?? 0, total: total ?? 0 };
 }
 
@@ -112,6 +114,20 @@ export async function sendBroadcast(input: BroadcastInput): Promise<Result<{ rec
     if (v.send_email) after(() => flushOutbox({ kind: "announcement", limit: env.announcementBatch }));
     revalidatePath("/admin/notifications");
     return { ok: true, data: { recipients: data.recipient_count, emails: data.email_count } };
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+/** "Try again" for the emails of the last 7 days that were given up after five tries. */
+export async function retryFailedEmails(): Promise<Result<number>> {
+  try {
+    const { supabase } = await permClient("notifications", "create");
+    const { data, error } = await supabase.rpc("hub_email_retry_failed");
+    if (error) throw error;
+    after(() => flushOutbox());
+    revalidatePath("/admin/notifications");
+    return { ok: true, data };
   } catch (e) {
     return fail(e);
   }

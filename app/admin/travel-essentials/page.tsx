@@ -5,18 +5,19 @@ import { Plus, ShoppingBag } from "lucide-react";
 import { requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
 import { Can } from "@/components/admin/permissions";
+import { ListEmpty } from "@/components/admin/list-empty";
 import { RowLink } from "@/components/admin/row-link";
 import { AdminHeader, Table, Td, TdMain, Th } from "@/components/admin/ui";
+import { Tour } from "@/components/shell/tour";
 import { Button } from "@/components/ui/button";
 import { Pagination, SearchBox, pageFrom, pageRange, searchTerm } from "@/components/ui/pagination";
-import { EmptyState, StatusDot } from "@/components/ui/surface";
+import { STATUS_TONE, StatusDot } from "@/components/ui/surface";
 import { LAYERS, LAYER_LABEL, parseGuide, productCount, type Layer } from "@/lib/hub/essentials";
 import { mediaUrl } from "@/lib/media";
 import { cn } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Travel Essentials" };
 
-const tone = { published: "success", draft: "warning", archived: "muted" } as const;
 const KINDS: { key: Layer | "all"; label: string }[] = [{ key: "all", label: "All" }, ...LAYERS.map((l) => ({ key: l, label: LAYER_LABEL[l] }))];
 
 export default async function AdminTravelEssentialsPage({ searchParams }: PageProps<"/admin/travel-essentials">) {
@@ -41,7 +42,7 @@ export default async function AdminTravelEssentialsPage({ searchParams }: PagePr
       <div className="lg:pr-16">
         <AdminHeader
           title="Travel Essentials"
-          description="Amazon packing-list collections. Advisors read each one as a guide, then share its link with a client or open it on Amazon. A collection without a link shows as “Coming soon”."
+          description="Packing lists advisors read and send to their clients."
           actions={
             <Can action="create">
               <Button asChild>
@@ -80,7 +81,6 @@ export default async function AdminTravelEssentialsPage({ searchParams }: PagePr
               <tr>
                 <Th>Collection</Th>
                 <Th>Kind</Th>
-                <Th className="text-right">Order</Th>
                 <Th className="text-right">Products</Th>
                 <Th>Amazon link</Th>
                 <Th>Status</Th>
@@ -97,17 +97,16 @@ export default async function AdminTravelEssentialsPage({ searchParams }: PagePr
                         <span className="relative block h-12 w-[76px] shrink-0 overflow-hidden rounded-md bg-sunken">{cover ? <Image src={cover} alt="" fill sizes="80px" className="object-cover" /> : null}</span>
                         <span className="min-w-0">
                           <span className="block truncate font-ui text-[15px] font-semibold text-ink group-hover:text-link">{r.title}</span>
-                          {r.description ? <span className="block truncate text-[14px] text-muted">{r.description}</span> : null}
+                          {r.description ? <span className="block truncate text-[15px] text-muted">{r.description}</span> : null}
                         </span>
                       </Link>
                     </TdMain>
                     <Td className="whitespace-nowrap">{LAYER_LABEL[r.layer as Layer] ?? r.layer}</Td>
-                    <Td className="text-right tabular-nums">{r.sort_order}</Td>
                     <Td className="text-right tabular-nums">{productCount(parseGuide(r.guide))}</Td>
                     <Td className="whitespace-nowrap">{r.amazon_url ? "Added" : <span className="text-muted">Not yet</span>}</Td>
                     <Td>
-                      <span className="inline-flex items-center gap-2 font-ui text-[14px] font-semibold whitespace-nowrap text-body capitalize">
-                        <StatusDot tone={tone[r.status]} /> {r.status}
+                      <span className="inline-flex items-center gap-2 font-ui text-[15px] font-semibold whitespace-nowrap text-body capitalize">
+                        <StatusDot tone={STATUS_TONE[r.status]} /> {r.status}
                       </span>
                     </Td>
                   </RowLink>
@@ -118,12 +117,15 @@ export default async function AdminTravelEssentialsPage({ searchParams }: PagePr
           <Pagination base="/admin/travel-essentials" params={params} page={page} total={total} noun={["collection", "collections"]} />
         </>
       ) : (
-        <EmptyState
+        <ListEmpty
           icon={<ShoppingBag aria-hidden />}
-          title={q || kind !== "all" ? "No collection matches" : "No collections yet"}
-          body={q || kind !== "all" ? "Try other words, or show all kinds." : "Create the first packing list."}
+          clear={q ? `/admin/travel-essentials${kind === "all" ? "" : `?kind=${kind}`}` : false}
+          title={kind === "all" ? "No collections yet" : `Nothing under “${LAYER_LABEL[kind]}” yet`}
+          body="A collection is a packing list with its Amazon link, to read and to send to a client."
+          add={{ href: "/admin/travel-essentials/new", label: "New collection" }}
         />
       )}
+      <Tour name="admin.travel-essentials" />
     </>
   );
 }

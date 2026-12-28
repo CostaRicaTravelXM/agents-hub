@@ -7,8 +7,9 @@ import { Page, PageHeader } from "@/components/shell/app-shell";
 import { Button } from "@/components/ui/button";
 import { ProfileCompleteForm } from "@/components/profile-complete-form";
 import { cleanAnswers, questionsToAsk, type ProfileAnswers } from "@/lib/hub/profile-requirements";
-import { emailConfirmed, findCrmProfile, listHostAgencies } from "@/lib/hub/profile-sync";
-import { zohoConfigured } from "@/lib/zoho/client";
+import { listHostAgencies, lookupCrmProfile } from "@/lib/hub/profile-sync";
+import { hostDraftFromIntake } from "@/lib/hub/intake";
+import { getIntake } from "@/lib/hub/intake-server";
 import { formatDate, safeNext } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Complete your profile" };
@@ -18,9 +19,10 @@ export default async function CompleteProfilePage({ searchParams }: PageProps<"/
   const sp = await searchParams;
   const next = typeof sp.next === "string" ? safeNext(sp.next, "") : "";
   const supabase = await createClient();
-  const { data: row } = await supabase.from("agent_verifications").select("status, answers, reviewed_at").eq("user_id", viewer.id).maybeSingle();
+  const { data: row } = await supabase.from("agent_verifications").select("status, answers, reviewed_at, completed_via").eq("user_id", viewer.id).maybeSingle().throwOnError();
 
-  if (row?.status === "approved") {
+  // Verified by the team with what it knew: the form stays open, so the advisor can add the rest.
+  if (row?.status === "approved" && row.completed_via !== "staff") {
     return (
       <Page className="max-w-[760px]">
         <PageHeader title="Your profile is complete" lead="Thank you. TravelXM has what it needs to work with you." />
@@ -46,15 +48,15 @@ export default async function CompleteProfilePage({ searchParams }: PageProps<"/
 
   // What Zoho CRM already holds for this advisor, read only for a proven email.
   // The form never shows those values: it just leaves their questions out.
-  let known: ProfileAnswers = {};
-  if (zohoConfigured() && (await emailConfirmed(viewer.id))) {
-    const found = await findCrmProfile(viewer.email);
-    if (found.ok && found.data) known = found.data.answers;
-  }
+  // Zoho gets a short time to answer. When it is slow or down the page does not
+  // wait: it asks every question and suggests no agencies.
+  const [{ known }, hostAgencies, intake] = await Promise.all([lookupCrmProfile(viewer, 2500), listHostAgencies(2500), getIntake(viewer.id)]);
   const p = viewer.profile;
   const draft: ProfileAnswers = {
     // The Hub profile fills in what it has; a saved draft wins over it.
     ...cleanAnswers({ company: p.is_independent ? "" : (p.company ?? ""), job_title: p.job_title ?? "", phone: p.phone ?? "" }),
+    // The host agency answer given at sign-up, so it is not asked twice. Still editable here.
+    ...hostDraftFromIntake(intake),
     ...cleanAnswers(row?.answers as Record<string, unknown> | null),
   };
   const ask = questionsToAsk(known);
@@ -70,7 +72,7 @@ export default async function CompleteProfilePage({ searchParams }: PageProps<"/
             : "Tell us how you work, so we can set up your commissions and send you the right offers. It takes about three minutes."
         }
       />
-      <ProfileCompleteForm ask={ask} draft={draft} hostAgencies={(await listHostAgencies()).map((a) => a.name)} next={next} userId={viewer.id} />
+      <ProfileCompleteForm ask={ask} draft={draft} hostAgencies={hostAgencies.map((a) => a.name)} next={next} userId={viewer.id} hostUnsure={intake?.books_through_host === "not_sure" && !draft.host_affiliated} />
     </Page>
   );
 }

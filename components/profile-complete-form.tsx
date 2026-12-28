@@ -6,7 +6,9 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Field, Input, NativeSelect, keepValues } from "@/components/ui/form";
 import { notify } from "@/components/ui/toast";
-import { AGENCY_MODELS, CONSORTIA, OTHER, PARTNER_TYPES, type AnswerKey, type ProfileAnswers } from "@/lib/hub/profile-requirements";
+import { HostAgencyInput } from "@/components/host-agency-input";
+import { keepPage } from "@/lib/keep-page";
+import { AGENCY_MODELS, CONSORTIA, HOST_AGENCY_TYPE, OTHER, PARTNER_TYPES, type AnswerKey, type ProfileAnswers } from "@/lib/hub/profile-requirements";
 
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const LOGO_MAX = 5 * 1024 * 1024;
@@ -50,14 +52,17 @@ export function ProfileCompleteForm({
   hostAgencies,
   next,
   userId,
+  hostUnsure,
 }: {
   ask: AnswerKey[];
   draft: ProfileAnswers;
   hostAgencies: string[];
   next: string;
   userId: string;
+  /** At sign-up the advisor answered "Not sure" to the host agency question: it is asked again here, with a word of help. */
+  hostUnsure?: boolean;
 }) {
-  const [state, action, pending] = useActionState(completeProfile, undefined);
+  const [state, action, pending] = useActionState(keepPage(completeProfile), undefined);
   // An error stays until its question is answered again, not until the next send.
   const [edited, setEdited] = useState<{ since: typeof state; keys: string[] }>({ since: state, keys: [] });
   const editedKeys = edited.since === state ? edited.keys : [];
@@ -67,7 +72,11 @@ export function ProfileCompleteForm({
     if (key && !editedKeys.includes(key)) setEdited({ since: state, keys: [...editedKeys, key] });
   };
   const has = (k: AnswerKey) => ask.includes(k);
+  // A host agency registering as itself is not asked which host agency it belongs to.
+  const [partner, setPartner] = useState(draft.partner_type ?? "");
+  const isHostAgency = partner === HOST_AGENCY_TYPE;
   const [host, setHost] = useState(draft.host_affiliated ?? "");
+  const [hostName, setHostName] = useState(draft.host_agency ?? "");
   const [cons, setCons] = useState(draft.consortium_affiliated ?? "");
   const [lic, setLic] = useState(draft.seller_license_required ?? "");
   const knownConsortium = draft.consortium && (CONSORTIA as readonly string[]).includes(draft.consortium);
@@ -100,13 +109,15 @@ export function ProfileCompleteForm({
   return (
     <form action={action} onSubmit={keepValues(action)} onChange={(e) => markEdited((e.target as unknown as { name?: string }).name ?? "")} noValidate>
       {next ? <input type="hidden" name="next" value={next} /> : null}
+      {/* The questions on this page, so the server knows what it may require if Zoho cannot be read when the form is sent. */}
+      <input type="hidden" name="asked" value={ask.join(",")} />
       {logo ? <input type="hidden" name="logo_path" value={logo.path} /> : null}
 
       {about ? (
         <Group title="About your business">
           {has("partner_type") ? (
             <Field label="What best describes you?" htmlFor="partner_type" error={fe.partner_type}>
-              <NativeSelect id="partner_type" name="partner_type" defaultValue={draft.partner_type ?? ""} aria-invalid={!!fe.partner_type}>
+              <NativeSelect id="partner_type" name="partner_type" value={partner} onChange={(e) => setPartner(e.target.value)} aria-invalid={!!fe.partner_type}>
                 <option value="">Choose one</option>
                 {PARTNER_TYPES.map((t) => (
                   <option key={t}>{t}</option>
@@ -164,25 +175,25 @@ export function ProfileCompleteForm({
 
       {affiliations ? (
         <Group title="Host agency and consortium">
-          {has("host_affiliated") ? (
+          {has("host_affiliated") && !isHostAgency ? (
             <div className="md:col-span-2">
               <YesNo name="host_affiliated" label="Are you affiliated to a host agency?" value={host} onChange={setHost} error={fe.host_affiliated} />
+              {hostUnsure && !host ? (
+                <p className="mt-2 text-[15px] text-muted" data-host-unsure>
+                  You were not sure when you signed up. A host agency is a larger agency whose credentials you book under and that pays your commission. If you book with your own credentials, or your employer&rsquo;s, choose No.
+                </p>
+              ) : null}
             </div>
           ) : null}
-          {has("host_agency") && (host === "yes" || !has("host_affiliated")) ? (
+          {has("host_agency") && !isHostAgency && (host === "yes" || !has("host_affiliated")) ? (
             <Field
               label="Host agency"
               htmlFor="host_agency"
               error={fe.host_agency}
               className="md:col-span-2"
-              hint={hostAgencies.length ? "Start typing and pick yours. Not in the list? Type its full name and we will add it." : "Type its full name."}
+              hint={hostAgencies.length ? "Type the first letters and pick yours from the list. Not there? Type its full name and we will add it." : "Type its full name."}
             >
-              <Input id="host_agency" name="host_agency" list="host-agencies" defaultValue={draft.host_agency ?? ""} autoComplete="off" maxLength={200} aria-invalid={!!fe.host_agency} />
-              <datalist id="host-agencies">
-                {hostAgencies.map((n) => (
-                  <option key={n} value={n} />
-                ))}
-              </datalist>
+              <HostAgencyInput id="host_agency" name="host_agency" value={hostName} onChange={setHostName} agencies={hostAgencies} invalid={!!fe.host_agency} />
             </Field>
           ) : null}
           {has("consortium_affiliated") ? (

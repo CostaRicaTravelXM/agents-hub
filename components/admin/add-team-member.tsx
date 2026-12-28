@@ -9,6 +9,7 @@ import { Field, Input, Radio, RadioGroup } from "@/components/ui/form";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 import type { RoleOption } from "@/components/admin/role-select";
+import { keepPage } from "@/lib/keep-page";
 
 type Step = "email" | "member" | "details" | "confirm" | "sent";
 
@@ -79,7 +80,7 @@ export function AddTeamMember({ roles }: { roles: RoleOption[] }) {
     e.preventDefault();
     setError(null);
     start(async () => {
-      const r = await lookupTeamMember(email);
+      const r = await keepPage(lookupTeamMember)(email);
       if (!r.ok || !r.data) return setError(r.ok ? "Something went wrong" : r.error);
       setLookup(r.data);
       if (r.data.status === "member") {
@@ -104,7 +105,7 @@ export function AddTeamMember({ roles }: { roles: RoleOption[] }) {
   function send() {
     setError(null);
     start(async () => {
-      const r = await addTeamMember({
+      const r = await keepPage(addTeamMember)({
         email,
         first_name: firstName,
         last_name: lastName,
@@ -120,7 +121,7 @@ export function AddTeamMember({ roles }: { roles: RoleOption[] }) {
     if (!userId) return;
     setError(null);
     start(async () => {
-      const r = await setUserRole(userId, role);
+      const r = await keepPage(setUserRole)(userId, role);
       if (!r.ok) return setError(r.error);
       setStep("sent");
     });
@@ -145,7 +146,7 @@ export function AddTeamMember({ roles }: { roles: RoleOption[] }) {
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm">
+        <Button>
           <UserPlus aria-hidden /> Add team member
         </Button>
       </DialogTrigger>

@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   COMMISSION_DISCLOSURE,
   LAYERS,
-  allProducts,
   amazonUrlField,
   buildShareMessage,
   commissionDisclosureOn,
@@ -120,7 +119,7 @@ describe("guide shape", () => {
   it("counts products across sections", () => {
     const g = parseGuide({ sections: [{ heading: "A", products: [{ name: "x", why: "y", priority: "essential" }] }, { heading: "B", products: [{ name: "z", why: "w", priority: "optional" }] }] });
     expect(productCount(g)).toBe(2);
-    expect(allProducts(g).map((p) => p.name)).toEqual(["x", "z"]);
+    expect(g.sections.flatMap((s) => s.products).map((p) => p.name)).toEqual(["x", "z"]);
     expect(g.sections[0].products[0].keywords).toBe("");
     expect(productCountLabel(1)).toBe("1 product");
     expect(productCountLabel(8)).toBe("8 products");
@@ -227,7 +226,7 @@ describe("the 22 seeded collections", () => {
   it("put each product in one collection only", () => {
     const seen = new Map<string, string>();
     for (const { c, guide } of guides) {
-      for (const p of allProducts(guide)) {
+      for (const p of guide.sections.flatMap((s) => s.products)) {
         const key = nameKey(p.name);
         expect(seen.get(key), `${p.name} is in ${seen.get(key)} and ${c.slug}`).toBeUndefined();
         seen.set(key, c.slug);
@@ -242,7 +241,7 @@ describe("the 22 seeded collections", () => {
       expect(c.description.length, c.slug).toBeLessThanOrEqual(80);
       expect(c.intro.length, c.slug).toBeLessThanOrEqual(400);
       for (const s of guide.sections) expect(s.products.length, `${c.slug} / ${s.heading}`).toBeGreaterThanOrEqual(1);
-      for (const p of allProducts(guide)) {
+      for (const p of guide.sections.flatMap((s) => s.products)) {
         expect(p.why.length, p.name).toBeGreaterThan(10);
         expect(p.keywords.length, p.name).toBeGreaterThan(3);
       }

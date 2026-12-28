@@ -30,10 +30,6 @@ export function Card({
   );
 }
 
-export function CardBody({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div className={cn("p-5 md:p-6", className)} {...props} />;
-}
-
 /* ---------- Badge ---------- */
 type Tone = "neutral" | "primary" | "success" | "info" | "warning" | "highlight" | "playful" | "danger" | "inverse";
 const badgeTones: Record<Tone, string> = {
@@ -83,6 +79,8 @@ export function Tag({
   );
 }
 
+/** The dot beside Published, Draft and Archived in Admin. */
+export const STATUS_TONE = { published: "success", draft: "warning", archived: "muted" } as const;
 export function StatusDot({ tone = "success", className }: { tone?: "success" | "warning" | "danger" | "info" | "muted"; className?: string }) {
   const map = { success: "bg-olive", warning: "bg-toucan", danger: "bg-danger", info: "bg-turquoise", muted: "bg-control" };
   return <span aria-hidden className={cn("inline-block size-2 rounded-pill", map[tone], className)} />;
@@ -238,8 +236,4 @@ export function EmptyState({
 
 export function Skeleton({ className }: { className?: string }) {
   return <div aria-hidden className={cn("xm-skeleton", className)} />;
-}
-
-export function Divider({ className }: { className?: string }) {
-  return <hr className={cn("border-0 border-t border-line", className)} />;
 }

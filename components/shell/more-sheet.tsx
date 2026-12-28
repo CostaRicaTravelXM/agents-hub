@@ -3,13 +3,12 @@
 import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ExternalLink } from "lucide-react";
 import { HUB_NAV, MODULE_TINT, isNavActive, type HubNavItem } from "@/components/shell/nav-config";
 import { ViewSwitch } from "@/components/shell/view-switch";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
 
-type Tile = Pick<HubNavItem, "href" | "label" | "description" | "icon" | "external" | "badge"> & { active: boolean; tint: string };
+type Tile = Pick<HubNavItem, "href" | "label" | "description" | "icon" | "badge"> & { active: boolean; tint: string };
 
 function MoreTile({ tile, onNavigate }: { tile: Tile; onNavigate: () => void }) {
   const Icon = tile.icon;
@@ -29,25 +28,11 @@ function MoreTile({ tile, onNavigate }: { tile: Tile; onNavigate: () => void }) 
           {tile.badge ? <span data-nav-label className="inline-flex h-6 shrink-0 items-center rounded-pill bg-primary px-2 text-[15px] leading-none font-semibold text-white">{tile.badge}</span> : null}
         </span>
         <span className="mt-0.5 block text-[15px] leading-snug text-muted">
-          {tile.external ? (
-            <>
-              <ExternalLink aria-hidden className="mr-1 inline size-3.5 stroke-[2] align-[-2px]" />
-              Opens in a new tab
-            </>
-          ) : (
-            tile.description
-          )}
+          {tile.description}
         </span>
       </span>
     </>
   );
-  if (tile.external) {
-    return (
-      <a href={tile.href} target="_blank" rel="noopener noreferrer" onClick={onNavigate} className={className}>
-        {body}
-      </a>
-    );
-  }
   return (
     <Link href={tile.href} onClick={onNavigate} aria-current={tile.active ? "page" : undefined} className={className}>
       {body}

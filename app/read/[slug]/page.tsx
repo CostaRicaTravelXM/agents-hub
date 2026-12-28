@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ChevronLeft, Download } from "lucide-react";
-import { needsWelcome, requireViewer } from "@/lib/auth";
+import { requireViewer } from "@/lib/auth";
+import { firstRunPending } from "@/lib/hub/intake-server";
 import { getBook, getBookProgress } from "@/lib/hub/queries";
 import { DEFAULT_PAGE_ASPECT } from "@/lib/books";
 import { BookReader } from "@/components/books/reader/book-reader";
@@ -18,7 +19,7 @@ export async function generateMetadata({ params }: PageProps<"/read/[slug]">): P
 export default async function ReadPage({ params }: PageProps<"/read/[slug]">) {
   const { slug } = await params;
   const viewer = await requireViewer(`/read/${slug}`);
-  if (needsWelcome(viewer.profile)) redirect(`/welcome?next=${encodeURIComponent(`/read/${slug}`)}`);
+  if (await firstRunPending(viewer)) redirect(`/welcome?next=${encodeURIComponent(`/read/${slug}`)}`);
   const book = await getBook(slug);
   if (!book) notFound();
   const saved = await getBookProgress(viewer.id, book.id);

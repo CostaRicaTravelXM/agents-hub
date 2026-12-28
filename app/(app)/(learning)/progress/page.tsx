@@ -4,6 +4,8 @@ import { ArrowRight, BookOpen, Check } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
 import { getCatalog, getLearningTime, getMyCertificates } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
+import { learningWeeks } from "@/lib/course";
+import { hubToday } from "@/lib/hub/today";
 import { Page, PageHeader } from "@/components/shell/app-shell";
 import { Stat } from "@/components/learning/stat";
 import { WeekBars } from "@/components/learning/week-bars";
@@ -13,13 +15,6 @@ import { formatCompactDuration, formatDate } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Progress" };
 
-function weekStart(d: Date) {
-  const x = new Date(d);
-  const day = (x.getDay() + 6) % 7; // Monday
-  x.setHours(0, 0, 0, 0);
-  x.setDate(x.getDate() - day);
-  return x;
-}
 
 export default async function ProgressPage() {
   const viewer = await requireViewer();
@@ -28,13 +23,14 @@ export default async function ProgressPage() {
     getCatalog(viewer.id),
     getLearningTime(viewer.id),
     getMyCertificates(viewer.id),
-    supabase.from("lesson_progress").select("status").eq("user_id", viewer.id),
+    supabase.from("lesson_progress").select("status").eq("user_id", viewer.id).throwOnError(),
     supabase
       .from("quiz_attempts")
       .select("score, passed, created_at, quiz:quizzes(lesson:lessons(title, course:courses(title, slug)))")
       .eq("user_id", viewer.id)
       .order("created_at", { ascending: false })
-      .limit(8),
+      .limit(8)
+      .throwOnError(),
   ]);
 
   const enrolled = catalog
@@ -43,20 +39,7 @@ export default async function ProgressPage() {
   const completedLessons = (lessons ?? []).filter((l) => l.status === "completed").length;
   const totalSeconds = time.reduce((s, t) => s + t.seconds, 0);
 
-  const thisWeek = weekStart(new Date());
-  const weeks = Array.from({ length: 8 }, (_, i) => {
-    const start = new Date(thisWeek);
-    start.setDate(start.getDate() - (7 - i) * 7);
-    const end = new Date(start);
-    end.setDate(end.getDate() + 7);
-    const seconds = time
-      .filter((t) => {
-        const d = new Date(`${t.day}T12:00:00`);
-        return d >= start && d < end;
-      })
-      .reduce((s, t) => s + t.seconds, 0);
-    return { label: formatDate(start, { month: "short", day: "numeric" }), value: Math.round(seconds / 60), current: i === 7 };
-  });
+  const weeks = learningWeeks(time, hubToday()).map((w, i) => ({ label: formatDate(w.start, { month: "short", day: "numeric" }), value: w.minutes, current: i === 7 }));
   const weekMinutes = weeks[7].value;
 
   return (

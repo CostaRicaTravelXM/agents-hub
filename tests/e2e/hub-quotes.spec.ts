@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import { adminClient } from "./admin-client";
-import { MAILPIT, PASSWORD, signIn, uniqueEmail } from "./helpers";
+import { MAILPIT, PASSWORD, expectStage, holdMinutes, openRow, signIn, uniqueEmail } from "./helpers";
 
 /**
  * Quote requests in the Hub, from the advisor's request to an accepted quote,
@@ -15,9 +15,10 @@ import { MAILPIT, PASSWORD, signIn, uniqueEmail } from "./helpers";
 const ADMIN = "admin@travelxm.test";
 // The shared mailbox the team is emailed at: run with QUOTE_STAFF_EMAILS set to it.
 const MAILBOX = "quotes-desk@travelxm.test";
-const OFFER = "green-season-arenal";
+/** Made for this file and removed at the end, so it does not depend on what the database was filled with. */
+const OFFER = `quote-e2e-${Date.now().toString(36)}`;
 
-type Mail = { ID: string; Subject: string; To: { Address: string }[] };
+type Mail = { ID: string; Subject: string; /** The first words of the text. Every email of a request has the same subject, so its news is here. */ Snippet: string; To: { Address: string }[] };
 
 async function mailTo(email: string): Promise<Mail[]> {
   const res = await fetch(`${MAILPIT}/search?query=${encodeURIComponent(`to:"${email}"`)}`);
@@ -30,11 +31,13 @@ async function mailBody(id: string): Promise<{ HTML: string; Text: string }> {
 async function waitForMail(email: string, subject: RegExp) {
   let found: Mail | undefined;
   await expect
-    .poll(async () => (found = (await mailTo(email)).find((m) => subject.test(m.Subject)))?.ID ?? null, { timeout: 30_000, message: `email to ${email} matching ${subject}` })
+    .poll(async () => (found = (await mailTo(email)).find((m) => subject.test(`${m.Subject} ${m.Snippet}`)))?.ID ?? null, { timeout: 30_000, message: `email to ${email} matching ${subject}` })
     .not.toBeNull();
   return { ...found!, ...(await mailBody(found!.ID)) };
 }
 
+/** The advisors made here: removed at the end with their requests, so the list in Admin stays as it was. */
+const madeAdvisors: string[] = [];
 async function createAdvisor(name: string, email: string, verified: boolean) {
   const db = adminClient();
   const [first, ...rest] = name.split(" ");
@@ -45,6 +48,7 @@ async function createAdvisor(name: string, email: string, verified: boolean) {
     user_metadata: { first_name: first, last_name: rest.join(" "), company: "Quote Test Travel", hub_signup: "true" },
   });
   if (error) throw error;
+  madeAdvisors.push(data.user!.id);
   if (verified) {
     const { error: saved } = await db.from("agent_verifications").upsert({ user_id: data.user!.id, status: "approved", answers: { company: "Quote Test Travel" }, reviewed_at: new Date().toISOString() });
     if (saved) throw saved;
@@ -62,7 +66,24 @@ test.describe.configure({ mode: "serial" });
 
 // Groups made here are removed even when a test fails: other tests pick "the first group".
 const madeGroups: string[] = [];
+// What the team sends leaves at once here; waiting and undoing are in hub-quote-hold.spec.ts.
+test.beforeAll(async () => {
+  await holdMinutes(0);
+  const { error } = await adminClient().from("hub_offers").insert({ slug: OFFER, title: "Green season in Arenal (e2e)", status: "published", sort_order: 900 });
+  if (error) throw error;
+});
 test.afterAll(async () => {
+  await holdMinutes(5);
+  await adminClient().from("hub_offers").delete().eq("slug", OFFER);
+  const db = adminClient();
+  const { data: made } = madeAdvisors.length ? await db.from("hub_quote_requests").select("id").in("agent_id", madeAdvisors) : { data: [] };
+  for (const { id } of made ?? [])
+    for (const href of [`/quotes/${id}`, `/admin/quotes/${id}`]) {
+      await db.from("hub_email_outbox").delete().eq("payload->>href", href);
+      await db.from("hub_notifications").delete().eq("href", href);
+    }
+  if (madeAdvisors.length) await db.from("hub_quote_requests").delete().in("agent_id", madeAdvisors);
+  for (const id of madeAdvisors) await db.auth.admin.deleteUser(id);
   if (madeGroups.length) await adminClient().from("groups").delete().in("id", madeGroups);
 });
 
@@ -113,7 +134,7 @@ test("a quote from request to accepted, with bell and email on every change", as
   await advisor.getByLabel("Start date").fill(start);
   await advisor.getByLabel("Return date").fill(end);
   await advisor.getByLabel("Children under 14").fill("2");
-  await advisor.getByLabel("Budget per person, in US dollars").fill("2500");
+  await advisor.getByLabel("Budget per person for the whole trip, in US dollars").fill("2500");
   await advisor.getByLabel("Leaving from").fill("Miami");
   await advisor.getByLabel("Occasion").selectOption({ index: 1 });
   await advisor.getByLabel("Anything else we should know").fill("Two kids, 6 and 9. They love animals.");
@@ -137,17 +158,19 @@ test("a quote from request to accepted, with bell and email on every change", as
   await staff.getByRole("link", { name: /New quote request.*Quinn Quote asked for a quote/s }).first().click();
   await expect(staff).toHaveURL(new RegExp(`/admin/quotes/${quoteId}$`));
   await expect(staff.getByRole("heading", { name: "Miller family, spring break" })).toBeVisible();
+  await openRow(staff, "zoho");
   await expect(staff.getByText("Zoho CRM is not connected on this site")).toBeVisible();
 
   // The list in Admin: found by the advisor's name, and the whole row opens the request.
   await staff.goto("/admin/quotes?q=" + encodeURIComponent("no such trip anywhere"));
-  await expect(staff.getByText("No request matches")).toBeVisible();
+  await expect(staff.getByText("Nothing found")).toBeVisible();
   await staff.getByLabel("Search quotes").fill("Quinn Quote");
-  await staff.getByRole("button", { name: "Search" }).click();
+  await staff.getByRole("button", { name: "Search", exact: true }).click();
   await expect(staff).toHaveURL(/q=Quinn/);
   const row = staff.getByRole("row").filter({ hasText: "Miller family, spring break" }).first();
   await row.getByRole("cell").nth(2).click();
   await expect(staff).toHaveURL(new RegExp(`/admin/quotes/${quoteId}$`));
+  await openRow(staff, "trip");
   await expect(staff.getByText("Two kids, 6 and 9. They love animals.")).toBeVisible();
 
   // ---- The team replies: the advisor hears in the bell and by email.
@@ -174,11 +197,18 @@ test("a quote from request to accepted, with bell and email on every change", as
 
   // The advisor answers, and it appears on the team's screen without a reload.
   await advisor.getByLabel("Write to TravelXM").fill("Yes please, they would love that.");
+  // The connection drops on Send: the page and the typed text stay, and a message says what to do.
+  await advisor.route("**/quotes/**", (r) => (r.request().method() === "POST" ? r.abort() : r.fallback()));
+  await advisor.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(advisor.getByText("Your message was not sent")).toBeVisible();
+  await expect(advisor.getByLabel("Write to TravelXM")).toHaveValue("Yes please, they would love that.");
+  await advisor.unroute("**/quotes/**");
   await advisor.getByRole("button", { name: "Send", exact: true }).click();
   await expect(staff.getByRole("list", { name: "Conversation" }).getByText("Yes please, they would love that.")).toBeVisible({ timeout: 30_000 });
 
   // ---- The team sends the quote.
   // A PDF is the first choice; with none uploaded nothing is sent.
+  await staff.getByRole("button", { name: "Send the quote" }).click();
   await staff.getByRole("button", { name: "Send quote" }).click();
   await expect(staff.getByText("Upload the PDF first.")).toBeVisible();
   await staff.getByRole("button", { name: "Paste a link" }).click();
@@ -189,7 +219,7 @@ test("a quote from request to accepted, with bell and email on every change", as
   await staff.getByLabel("Total, in US dollars").fill("9800");
   await staff.getByLabel("Note for the advisor").fill("Seven nights, Arenal and Manuel Antonio.");
   await staff.getByRole("button", { name: "Send quote" }).click();
-  await expect(staff.getByText("Quote ready", { exact: true }).first()).toBeVisible();
+  await expectStage(staff, "quoted");
 
   const ready = await waitForMail(email, /Quote ready|quote is ready/i);
   expect(ready.To).toHaveLength(1);
@@ -212,13 +242,14 @@ test("a quote from request to accepted, with bell and email on every change", as
   await waitForMail(MAILBOX, /Changes requested/);
 
   await staff.reload();
-  await expect(staff.getByText("Changes requested", { exact: true }).first()).toBeVisible();
+  await expectStage(staff, "renegotiating");
   await expect(staff.getByText("One room less, please.")).toBeVisible();
+  await staff.getByRole("button", { name: "Send a new version" }).click();
   await staff.getByRole("button", { name: "Paste a link" }).click();
   await staff.getByLabel("Link to the quote").fill("https://travefy.test/proposal/miller-v2");
   await staff.getByLabel("Total, in US dollars").fill("8900");
   await staff.getByRole("button", { name: "Send new version" }).click();
-  await expect(staff.getByText("Quote ready", { exact: true }).first()).toBeVisible();
+  await expectStage(staff, "quoted");
 
   // The same card reads from the team's side in Admin and from the advisor's side in the Hub.
   await expect(staff.getByRole("heading", { name: "Quote sent to the advisor, version 2" })).toBeVisible();
@@ -235,10 +266,11 @@ test("a quote from request to accepted, with bell and email on every change", as
 
   // ---- The team moves it on from Admin; the advisor is emailed again.
   await staff.reload();
-  await staff.getByLabel("Stage").selectOption("deposit_paid");
-  await staff.getByRole("button", { name: "Change stage" }).click();
-  await expect(staff.getByText("Deposit received", { exact: true }).first()).toBeVisible();
-  const deposit = await waitForMail(email, /Deposit received/);
+  await staff.getByRole("button", { name: "Record the deposit" }).click();
+  await staff.getByRole("dialog").getByRole("button", { name: "Record the deposit" }).click();
+  await expectStage(staff, "deposit_paid");
+  const deposit = await waitForMail(email, /Payment and booking details/);
+  expect(deposit.Text, "says the deposit arrived").toMatch(/Deposit[\s\S]*received/i);
   expect(deposit.To).toHaveLength(1);
 
   const { data: final } = await db.from("hub_quote_requests").select("status, zoho_deal_id, stage_push_pending").eq("id", quoteId).single();
@@ -264,6 +296,199 @@ test("a quote from request to accepted, with bell and email on every change", as
   await Promise.all([advisor.context().close(), staff.context().close(), other.context().close()]);
 });
 
+/** Screenshots of the changed screens, only when QUOTE_SHOTS names a folder: phone (375) and desktop (1280). */
+async function shots(page: Page, name: string) {
+  const dir = process.env.QUOTE_SHOTS;
+  if (!dir) return;
+  const before = page.viewportSize();
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: `${dir}/${name}-${width}.png`, fullPage: true });
+  }
+  if (before) await page.setViewportSize(before);
+}
+
+const isoDay = (d: Date) => d.toISOString().slice(0, 10);
+
+test("an advisor west of UTC can choose their own today, and the form and conversation draw the same on server and browser", async ({ browser }) => {
+  // American Samoa is 11 hours behind UTC: for 11 hours of every day its date is the day before the UTC date.
+  const zone = "Pacific/Pago_Pago";
+  const email = uniqueEmail("zone");
+  await createAdvisor("Zoe Zone", email, true);
+  const context = await browser.newContext({ timezoneId: zone });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && /hydrat|did(n't| not) match/i.test(m.text())) problems.push(m.text());
+  });
+  page.on("pageerror", (e) => problems.push(e.message));
+  await signIn(page, email);
+
+  await page.goto("/quotes/new");
+  await expect(page.getByRole("heading", { name: "Request a quote" })).toBeVisible();
+  const localToday = isoDay(new Date(Date.now() - 11 * 3_600_000));
+  // The first day the date picker offers is not after the advisor's own today.
+  const min = await page.getByLabel("Start date").getAttribute("min");
+  expect(min! <= localToday, `min ${min} lets ${localToday} through`).toBe(true);
+  // The key that makes a double click one request is the one the server drew.
+  const key = await page.locator('input[name="client_key"]').inputValue();
+  expect(key).toMatch(/^[0-9a-f-]{36}$/);
+  await page.waitForTimeout(500);
+  expect(await page.locator('input[name="client_key"]').inputValue()).toBe(key);
+
+  await page.getByLabel("Trip or client name").fill("Leaving today");
+  await page.getByLabel("Start date").fill(localToday);
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page).toHaveURL(/\/quotes\/\d+\?sent=1/);
+  const quoteId = Number(/\/quotes\/(\d+)/.exec(page.url())![1]);
+  const { data: stored } = await adminClient().from("hub_quote_requests").select("start_date").eq("id", quoteId).single();
+  expect(stored!.start_date).toBe(localToday);
+
+  // The conversation shows the reader's own time once the page is live, with no mismatch on the way.
+  await page.goto(`/quotes/${quoteId}`);
+  const time = page.getByRole("list", { name: "Conversation" }).locator("time").first();
+  await expect(time).toHaveText(/\d{1,2}:\d{2}\s?(AM|PM)/);
+  const shown = await time.textContent();
+  const iso = await time.getAttribute("datetime");
+  expect(shown).toBe(new Date(iso!).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: zone }));
+  expect(problems, "no hydration mismatch on the form or the conversation").toEqual([]);
+  await context.close();
+});
+
+test("an expired quote, Quote ready with no quote, and which version was accepted", async ({ browser }) => {
+  test.setTimeout(240_000);
+  const email = uniqueEmail("expiry");
+  await createAdvisor("Ella Expiry", email, true);
+  const db = adminClient();
+
+  const advisor = await session(browser, email);
+  await advisor.goto("/quotes/new");
+  await advisor.getByLabel("Trip or client name").fill("Anniversary in Guanacaste");
+  await advisor.getByLabel("Anything else we should know").fill("Sometime in May, one week.");
+  await advisor.getByRole("button", { name: "Send request" }).click();
+  await expect(advisor).toHaveURL(/\/quotes\/\d+\?sent=1/);
+  const quoteId = Number(/\/quotes\/(\d+)/.exec(advisor.url())![1]);
+  const waitingFor = async () => (await db.from("hub_quote_requests").select("staff_unread, waiting_since").eq("id", quoteId).single()).data!;
+
+  // ---- Waiting for us: opening the request in Admin does not answer it.
+  const staff = await session(browser, ADMIN);
+  await staff.goto(`/admin/quotes/${quoteId}`);
+  await expect(staff.getByRole("heading", { name: "Anniversary in Guanacaste" })).toBeVisible();
+  await expect(staff.getByText("Waiting for us · today")).toBeVisible();
+  expect(await waitingFor()).toMatchObject({ staff_unread: true });
+  await staff.goto("/admin/quotes?show=unanswered&q=" + encodeURIComponent("Anniversary in Guanacaste"));
+  await expect(staff.getByRole("row").filter({ hasText: "Anniversary in Guanacaste" }).first()).toContainText(/Waiting for us · today/);
+  await shots(staff, "staff-list-waiting-for-us");
+
+  // ---- Quoted needs a quote: pressing that step opens the form to send one.
+  await staff.goto(`/admin/quotes/${quoteId}`);
+  await staff.getByRole("list", { name: "Stages" }).getByRole("button", { name: /^Quoted/ }).click();
+  await expect(staff.getByRole("heading", { name: "The quote" })).toBeFocused();
+  await staff.getByRole("button", { name: "Not now" }).click();
+
+  // Zoho says Quoted with no quote sent from the Hub (what the job does when it reads the stage).
+  const { data: applied, error: applyError } = await db.rpc("hub_quote_apply_crm_stage", { p_quote: quoteId, p_status: "quoted" });
+  expect(applyError).toBeNull();
+  expect(applied).toBe(true);
+  await advisor.goto(`/quotes/${quoteId}`);
+  await expect(advisor.getByRole("heading", { name: "Your quote is being prepared" })).toBeVisible();
+  await expect(advisor.getByRole("button", { name: "Accept quote" })).toHaveCount(0);
+  await expect(advisor.getByRole("button", { name: "Request changes" })).toHaveCount(0);
+  await expect(advisor.getByRole("button", { name: "Cancel request" })).toBeVisible();
+  await expect(advisor.getByText("Your turn")).toHaveCount(0);
+  await expect(advisor.getByText("Next: Quote ready")).toBeVisible();
+  await expect(advisor.getByText("TravelXM is preparing your quote.")).toBeVisible();
+  await shots(advisor, "advisor-quote-being-prepared");
+  await staff.reload();
+  await expect(staff.getByText("Zoho says Quoted, but no quote was sent from the Hub.")).toBeVisible();
+  await shots(staff, "staff-zoho-quoted-without-quote");
+
+  // ---- The team sends the quote; that answers the advisor.
+  const inAWeek = isoDay(new Date(Date.now() + 7 * 86_400_000));
+  await staff.getByRole("button", { name: "Send the quote" }).click();
+  await staff.getByRole("button", { name: "Paste a link" }).click();
+  await staff.getByLabel("Link to the quote").fill("https://travefy.test/proposal/anniversary-v1");
+  await staff.getByLabel("Total, in US dollars").fill("6400");
+  await staff.getByLabel("Valid until").fill(inAWeek);
+  await staff.getByRole("button", { name: "Send quote" }).click();
+  await expect(staff.getByRole("heading", { name: "Quote sent to the advisor" })).toBeVisible();
+  await expect(staff.getByText("Zoho says Quoted, but no quote was sent from the Hub.")).toHaveCount(0);
+  await expect.poll(async () => (await waitingFor()).staff_unread).toBe(false);
+  await advisor.reload();
+  await expect(advisor.getByRole("button", { name: "Accept quote" })).toBeVisible();
+  await expect(advisor.getByText(/^Valid until /)).toBeVisible();
+
+  // ---- The valid-until date passes: the advisor can read it, ask for changes or cancel, not accept.
+  const { error: aged } = await db.from("hub_quote_proposals").update({ valid_until: "2020-01-31" }).eq("quote_id", quoteId);
+  expect(aged).toBeNull();
+  await advisor.reload();
+  await expect(advisor.getByText("This quote has expired. Ask us to renew it.")).toBeVisible();
+  await expect(advisor.getByText("Expired on January 31, 2020")).toBeVisible();
+  await expect(advisor.getByRole("button", { name: "Accept quote" })).toHaveCount(0);
+  await expect(advisor.getByRole("button", { name: "Request changes" })).toBeVisible();
+  await expect(advisor.getByRole("button", { name: "Cancel request" })).toBeVisible();
+  await expect(advisor.getByRole("link", { name: "Write to our team" })).toHaveAttribute("href", "#quote-message");
+  await shots(advisor, "advisor-quote-expired");
+
+  // The team renews it with a new date, without a new version; the advisor is told.
+  await staff.reload();
+  await expect(staff.getByText("This quote has expired.", { exact: true })).toBeVisible();
+  await shots(staff, "staff-quote-expired-renew");
+  const inAMonth = isoDay(new Date(Date.now() + 30 * 86_400_000));
+  await staff.getByRole("button", { name: "Renew the date" }).click();
+  await staff.getByLabel("Valid until").fill(inAMonth);
+  await staff.getByRole("button", { name: "Save date" }).click();
+  await expect(staff.getByText("This quote has expired.", { exact: true })).toHaveCount(0);
+  await expect(staff.getByRole("heading", { name: "Quote sent to the advisor" })).toBeVisible();
+  const renewed = await waitForMail(email, /Your quote is valid again until/);
+  expect(renewed.To).toHaveLength(1);
+  const { data: versions } = await db.from("hub_quote_proposals").select("id, version, valid_until").eq("quote_id", quoteId).order("version");
+  expect(versions).toHaveLength(1);
+  expect(versions![0]).toMatchObject({ version: 1, valid_until: inAMonth });
+
+  // ---- Accepted: the request keeps which version.
+  await advisor.reload();
+  await expect(advisor.getByText("This quote has expired. Ask us to renew it.")).toHaveCount(0);
+  await advisor.getByRole("button", { name: "Accept quote" }).click();
+  await advisor.getByRole("alertdialog").getByRole("button", { name: "Accept quote" }).click();
+  await expect(advisor.getByText("You accepted version 1, $6,400.")).toBeVisible();
+  await expect(advisor.getByText("Quote accepted (version 1).")).toBeVisible();
+  // Now that the trip is on, the traveler's mobile is asked for again.
+  const nextSteps = advisor.getByRole("region", { name: "After you accept" });
+  await nextSteps.getByLabel("Traveler’s mobile on the trip").fill("+1 305 555 0123");
+  await nextSteps.getByRole("button", { name: "Save the mobile" }).click();
+  await expect(nextSteps.getByRole("link", { name: "+1 305 555 0123" })).toBeVisible();
+  const { data: accepted } = await db.from("hub_quote_requests").select("status, accepted_proposal_id").eq("id", quoteId).single();
+  expect(accepted).toEqual({ status: "accepted", accepted_proposal_id: versions![0].id });
+
+  // A new version sent after the acceptance does not replace what was accepted.
+  await staff.reload();
+  await expect(staff.getByText("The advisor accepted version 1, $6,400.")).toBeVisible();
+  await staff.getByRole("button", { name: "More" }).click();
+  await staff.getByRole("menuitem", { name: "Send a new version" }).click();
+  // After acceptance a revision is one document.
+  await expect(staff.getByRole("button", { name: "Add another itinerary" })).toHaveCount(0);
+  await staff.getByRole("button", { name: "Paste a link" }).click();
+  await staff.getByLabel("Link to the quote").fill("https://travefy.test/proposal/anniversary-v2");
+  await staff.getByLabel("Total, in US dollars").fill("6900");
+  await staff.getByRole("button", { name: "Send new version" }).click();
+  await expect(staff.getByRole("heading", { name: "Quote sent to the advisor, version 2" })).toBeVisible();
+  await expect(staff.getByText("The advisor accepted version 1, $6,400.")).toBeVisible();
+  await expect(staff.getByText(/Version 2 was sent after that and has not been accepted/)).toBeVisible();
+  await shots(staff, "staff-accepted-version");
+  await advisor.reload();
+  await expect(advisor.getByRole("heading", { name: "Your quote, version 2" })).toBeVisible();
+  await expect(advisor.getByText("You accepted version 1, $6,400.")).toBeVisible();
+  await expect(advisor.getByText(/Version 2 was sent after that and has not been accepted/)).toBeVisible();
+  await expect(advisor.getByRole("button", { name: "Accept quote" })).toHaveCount(0);
+  await shots(advisor, "advisor-accepted-version");
+  const { data: after } = await db.from("hub_quote_requests").select("status, accepted_proposal_id").eq("id", quoteId).single();
+  expect(after).toEqual({ status: "accepted", accepted_proposal_id: versions![0].id });
+
+  await Promise.all([advisor.context().close(), staff.context().close()]);
+});
+
 test("a notification from Admin: in the Hub only, then also by email, with a working unsubscribe", async ({ browser }) => {
   test.setTimeout(180_000);
   const db = adminClient();
@@ -277,7 +502,24 @@ test("a notification from Admin: in the Hub only, then also by email, with a wor
 
   const staff = await session(browser, ADMIN);
   await staff.goto("/admin/notifications");
+  // The day's count and limit, in plain words (shown when the site can send email).
+  if (await staff.getByTestId("email-day-count").count()) {
+    await expect(staff.getByTestId("email-day-count")).toContainText(/Emails sent today: [\d,]+ of [\d,]+/);
+    await shots(staff, "staff-notifications-emails-today");
+  }
   await expect(staff.getByRole("heading", { name: "Notifications", level: 1 })).toBeVisible();
+
+  // An email the Hub gave up on is said here, and can be sent once more.
+  const lost = await db.from("hub_email_outbox").insert({ user_id: advisorId, to_email: email, kind: "quote", subject: `Lost email ${stamp}`, payload: { heading: "Lost email", body: "", href: "/quotes" }, status: "failed", attempts: 5 });
+  if (lost.error) throw lost.error;
+  await staff.reload();
+  await expect(staff.getByTestId("failed-emails")).toContainText(/could not be sent in the last 30 days/);
+  await shots(staff, "staff-notifications-failed-emails");
+  // The button is there when the site can send email.
+  if (await staff.getByTestId("email-day-count").count()) {
+    await staff.getByTestId("failed-emails").getByRole("button", { name: "Try again" }).click();
+    await waitForMail(email, new RegExp(`Lost email ${stamp}`));
+  }
 
   const compose = async (title: string, withEmail: boolean) => {
     await staff.getByLabel("Title").fill(title);
@@ -311,6 +553,7 @@ test("a notification from Admin: in the Hub only, then also by email, with a wor
 
   const both = `With email ${stamp}`;
   await compose(both, true);
+  await expect(staff.getByRole("listitem").filter({ hasText: new RegExp(`^${both}`) })).toContainText("Hub and email: 1 by email");
   const mail = await waitForMail(email, new RegExp(both));
   expect(mail.To).toHaveLength(1);
   expect(mail.HTML).toContain("Green season rates are open.<br />Book by Friday.");
@@ -318,7 +561,7 @@ test("a notification from Admin: in the Hub only, then also by email, with a wor
 
   // A notification sent before is found by search and loaded back into the form, ready to send again.
   await staff.getByLabel("Search sent notifications").fill(hubOnly);
-  await staff.getByRole("button", { name: "Search" }).click();
+  await staff.getByRole("button", { name: "Search", exact: true }).click();
   await expect(staff.getByRole("listitem").filter({ hasText: new RegExp(`^${hubOnly}`) })).toBeVisible();
   await expect(staff.getByRole("listitem").filter({ hasText: new RegExp(`^${both}`) })).toHaveCount(0);
   await staff.getByRole("link", { name: new RegExp(`Send again\\s*: ${hubOnly}`) }).click();

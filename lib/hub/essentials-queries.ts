@@ -18,13 +18,13 @@ function shape(row: EssentialRow): Essential {
 /** Published collections in the order the team chose. A short, staff-written list: all of it in one read. */
 export const listEssentials = cache(async (): Promise<Essential[]> => {
   const supabase = await createClient();
-  const { data } = await supabase.from("hub_essentials").select("*").eq("status", "published").order("sort_order").order("title").limit(200);
-  return (data ?? []).map(shape);
+  const { data } = await supabase.from("hub_essentials").select("*").eq("status", "published").order("sort_order").order("title").limit(200).throwOnError();
+  return data.map(shape);
 });
 
 export const getEssential = cache(async (slug: string): Promise<Essential | null> => {
   const supabase = await createClient();
-  const { data } = await supabase.from("hub_essentials").select("*").eq("slug", slug).eq("status", "published").maybeSingle();
+  const { data } = await supabase.from("hub_essentials").select("*").eq("slug", slug).eq("status", "published").maybeSingle().throwOnError();
   return data ? shape(data) : null;
 });
 

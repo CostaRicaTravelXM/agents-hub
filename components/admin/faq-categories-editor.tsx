@@ -2,15 +2,17 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Pencil, Plus, Tags } from "lucide-react";
 import { deleteFaqCategory, moveFaqCategory, saveFaqCategory } from "@/app/actions/faqs-admin";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/form";
-import { Confirm, Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
+import { MoreMenu } from "@/components/admin/editor";
+import { Dialog, DialogContent, DialogTrigger, MenuItem } from "@/components/ui/overlay";
 import { EmptyState } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
 import { useCan } from "@/components/admin/permissions";
 import { rowButton } from "@/components/admin/faq-admin-list";
+import { keepPage } from "@/lib/keep-page";
 
 type Category = { id: string; slug: string; name: string; note: string | null; questions: number };
 
@@ -27,7 +29,7 @@ function CategoryForm({ category, onDone }: { category?: Category; onDone: () =>
         e.preventDefault();
         start(async () => {
           setError(null);
-          const r = await saveFaqCategory(category?.id ?? null, { name, note });
+          const r = await keepPage(saveFaqCategory)(category?.id ?? null, { name, note });
           if (!r.ok) {
             setError(r.error);
             return void notify.error("Not saved", { description: r.error });
@@ -54,61 +56,54 @@ function Row({ c, first, last }: { c: Category; first: boolean; last: boolean })
   const [editing, setEditing] = useState(false);
   const [pending, start] = useTransition();
   const canEdit = useCan("update");
-  const canDelete = useCan("delete");
   const move = (dir: "up" | "down") =>
     start(async () => {
-      const r = await moveFaqCategory(c.id, dir);
+      const r = await keepPage(moveFaqCategory)(c.id, dir);
       if (!r.ok) notify.error("Order not saved", { description: r.error });
     });
   return (
     <li className="flex flex-col gap-3 rounded-lg bg-card p-4 shadow-card lg:flex-row lg:items-center lg:gap-4">
       <div className="min-w-0 flex-1">
         <p className="font-ui text-[16px] font-semibold text-ink">{c.name}</p>
-        <p className="mt-1 text-[14px] text-muted">
+        <p className="mt-1 text-[15px] text-muted">
           <Link href={`/admin/faqs?category=${c.slug}`} className="xm-link">
             {c.questions} {c.questions === 1 ? "question" : "questions"}
           </Link>
           {c.note ? " · has a note" : ""}
         </p>
-        {c.note ? <p className="mt-1.5 line-clamp-2 text-[14px] text-body">{c.note}</p> : null}
+        {c.note ? <p className="mt-1.5 line-clamp-2 text-[15px] text-body">{c.note}</p> : null}
       </div>
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {canEdit ? (
-          <>
-            <button type="button" className={rowButton} disabled={pending || first} aria-label={`Move up: ${c.name}`} onClick={() => move("up")}>
-              <ArrowUp aria-hidden /> Up
-            </button>
-            <button type="button" className={rowButton} disabled={pending || last} aria-label={`Move down: ${c.name}`} onClick={() => move("down")}>
-              <ArrowDown aria-hidden /> Down
-            </button>
-            <Dialog open={editing} onOpenChange={setEditing}>
-              <DialogTrigger className={rowButton} aria-label={`Edit: ${c.name}`}>
-                <Pencil aria-hidden /> Edit
-              </DialogTrigger>
-              <DialogContent title={`Edit ${c.name}`} side="sheet">
-                <CategoryForm category={c} onDone={() => setEditing(false)} />
-              </DialogContent>
-            </Dialog>
-          </>
+          <Dialog open={editing} onOpenChange={setEditing}>
+            <DialogTrigger className={rowButton} aria-label={`Edit: ${c.name}`}>
+              <Pencil aria-hidden /> Edit
+            </DialogTrigger>
+            <DialogContent title={`Edit ${c.name}`} side="sheet">
+              <CategoryForm category={c} onDone={() => setEditing(false)} />
+            </DialogContent>
+          </Dialog>
         ) : null}
-        {canDelete ? (
-          <Confirm
-            trigger={
-              <button type="button" className={`${rowButton} text-danger`} aria-label={`Delete: ${c.name}`}>
-                <Trash2 aria-hidden /> Delete
-              </button>
-            }
-            title={`Delete “${c.name}”?`}
-            body={c.questions ? "This category still has questions. Move or delete them first." : "Advisors will no longer see this category."}
-            confirmLabel="Delete"
-            destructive
-            onConfirm={async () => {
-              const r = await deleteFaqCategory(c.id);
-              if (!r.ok) return void notify.error("Not deleted", { description: r.error });
-              notify.success("Category deleted");
-            }}
-          />
-        ) : null}
+        <MoreMenu
+          name={c.name}
+          remove={{
+            run: () => deleteFaqCategory(c.id),
+            label: "Delete this category",
+            title: `Delete “${c.name}”?`,
+            body: c.questions ? "It still has questions. Move or delete them first." : "Advisors will no longer see this category.",
+          }}
+        >
+          {canEdit ? (
+            <>
+              <MenuItem disabled={pending || first} onSelect={() => move("up")}>
+                <ArrowUp aria-hidden /> Move up
+              </MenuItem>
+              <MenuItem disabled={pending || last} onSelect={() => move("down")}>
+                <ArrowDown aria-hidden /> Move down
+              </MenuItem>
+            </>
+          ) : null}
+        </MoreMenu>
       </div>
     </li>
   );
@@ -117,29 +112,29 @@ function Row({ c, first, last }: { c: Category; first: boolean; last: boolean })
 export function FaqCategoriesEditor({ categories }: { categories: Category[] }) {
   const [adding, setAdding] = useState(false);
   const canCreate = useCan("create");
+  const add = canCreate ? (
+    <div className="w-fit">
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogTrigger asChild>
+          <Button>
+            <Plus aria-hidden /> New category
+          </Button>
+        </DialogTrigger>
+        <DialogContent title="New category" description="A group of questions advisors can pick on the FAQs page." side="sheet">
+          <CategoryForm onDone={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  ) : null;
+  if (!categories.length) return <EmptyState icon={<Tags aria-hidden />} title="No categories yet" body="Categories are the groups advisors pick from at the top of the FAQs." action={add} />;
   return (
-    <div>
-      <div className={canCreate ? "mb-5" : "hidden"}>
-        <Dialog open={adding} onOpenChange={setAdding}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus aria-hidden /> New category
-            </Button>
-          </DialogTrigger>
-          <DialogContent title="New category" description="A group of questions advisors can pick on the FAQs page." side="sheet">
-            <CategoryForm onDone={() => setAdding(false)} />
-          </DialogContent>
-        </Dialog>
-      </div>
-      {categories.length ? (
-        <ul className="space-y-2">
-          {categories.map((c, i) => (
-            <Row key={c.id} c={c} first={i === 0} last={i === categories.length - 1} />
-          ))}
-        </ul>
-      ) : (
-        <EmptyState title="No categories yet" body="Add the first one, then add questions to it." />
-      )}
+    <div className="space-y-5">
+      {add}
+      <ul className="space-y-2">
+        {categories.map((c, i) => (
+          <Row key={c.id} c={c} first={i === 0} last={i === categories.length - 1} />
+        ))}
+      </ul>
     </div>
   );
 }

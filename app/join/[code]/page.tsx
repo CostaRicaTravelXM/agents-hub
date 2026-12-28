@@ -11,7 +11,7 @@ export const metadata: Metadata = { title: "Join a group", robots: { index: fals
 
 export default async function JoinPage({ params }: PageProps<"/join/[code]">) {
   const { code } = await params;
-  const [viewer, { data }] = await Promise.all([getViewer(), createAnonClient().rpc("peek_group", { p_code: code })]);
+  const [viewer, { data }] = await Promise.all([getViewer(), createAnonClient().rpc("peek_group", { p_code: code }).throwOnError()]);
   const group = data?.[0];
   const here = `/join/${encodeURIComponent(code)}`;
 

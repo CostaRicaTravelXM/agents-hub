@@ -14,7 +14,7 @@ export default async function FaqCategoriesPage() {
   if (error) throw error;
   return (
     <>
-      <AdminHeader back={{ href: "/admin/faqs", label: "FAQs" }} title="FAQ categories" description="The groups advisors pick from at the top of the FAQs page. A category shows there once it has a published question." />
+      <AdminHeader back={{ href: "/admin/faqs", label: "FAQs" }} title="FAQ categories" description="Advisors see a category once it has a published question." />
       <ViewOnly>
         <FaqCategoriesEditor categories={data.map((c) => ({ id: c.id, slug: c.slug, name: c.name, note: c.note, questions: c.hub_faqs.length }))} />
       </ViewOnly>

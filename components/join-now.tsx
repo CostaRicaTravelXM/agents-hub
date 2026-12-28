@@ -6,6 +6,7 @@ import { ArrowRight, Check } from "lucide-react";
 import { joinGroup } from "@/app/actions/learning";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/components/ui/toast";
+import { keepPage } from "@/lib/keep-page";
 
 export function JoinNow({ code }: { code: string }) {
   const [joined, setJoined] = useState(false);
@@ -32,7 +33,7 @@ export function JoinNow({ code }: { code: string }) {
       loading={pending}
       onClick={() =>
         start(async () => {
-          const res = await joinGroup(code);
+          const res = await keepPage(joinGroup)(code);
           if (!res.ok) return void notify.error("Could not join", { description: res.error });
           setJoined(true);
         })

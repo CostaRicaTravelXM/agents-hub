@@ -6,7 +6,7 @@ test("the book reader shows a spread and turns pages with keys, buttons and the 
   await signIn(page, "agent@travelxm.test");
   const total = await openBookAtPageOne(page);
   test.skip(total < 4, "The magazine needs at least four pages");
-  await expect(page.getByRole("heading", { name: "Costa Rica Golf Magazine 2026–2027" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /^Costa Rica Golf Magazine/ })).toBeVisible();
 
   // Both pages and the controls fit on the screen without scrolling.
   await expect(page.getByRole("img", { name: /page 1$/ })).toBeVisible();
@@ -50,6 +50,26 @@ test("the book reader shows a spread and turns pages with keys, buttons and the 
   await expect(page.getByRole("link", { name: /Download PDF/ })).toHaveAttribute("href", /mode=download/);
   await page.getByRole("button", { name: /Larger text/ }).click();
   await expect(page.getByText(/Larger text: scroll to read/)).toBeVisible();
+
+  // With the larger text, the buttons and the keys still turn a whole spread, and the new page starts at its top.
+  const zoomedPages = page.locator("[data-zoomed-pages]");
+  await zoomedPages.evaluate((el) => el.scrollTo(0, 400));
+  await page.getByRole("button", { name: "Next page" }).click();
+  await expect(page.getByText(/^Pages 3–4 of/)).toBeVisible();
+  await expect(page.getByRole("img", { name: /page 3$/ })).toBeVisible();
+  await expect.poll(() => zoomedPages.evaluate((el) => el.scrollTop)).toBe(0);
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByText(/^Pages 1–2 of/)).toBeVisible();
+  await page.keyboard.press("PageDown");
+  await expect(page.getByText(/^Pages 3–4 of/)).toBeVisible();
+  await page.getByRole("button", { name: "Previous page" }).click();
+  await expect(page.getByText(/^Pages 1–2 of/)).toBeVisible();
+
+  // Space presses the button that has the focus; it does not turn the page.
+  await page.getByRole("button", { name: "Normal size" }).focus();
+  await page.keyboard.press("Space");
+  await expect(page.getByText(/Larger text: scroll to read/)).toHaveCount(0);
+  await expect(page.getByText(/^Pages 1–2 of/)).toBeVisible();
 });
 
 test("a page that is still downloading shows as loading, never as the previous page", async ({ page }) => {

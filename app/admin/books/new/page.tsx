@@ -9,7 +9,7 @@ export default async function NewBooksPage() {
   await requirePermission("books", "create");
   return (
     <>
-      <AdminHeader back={{ href: "/admin/books", label: "Books" }} title="New book" description="Upload the PDF; pages are prepared automatically." />
+      <AdminHeader back={{ href: "/admin/books", label: "Books" }} title="New book" description="It starts as a draft: advisors see it when you publish it." />
       <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
         <BookForm />
       </div>

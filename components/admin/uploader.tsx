@@ -1,10 +1,23 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { CloudUpload, FileCheck2, RotateCcw, X } from "lucide-react";
 import type { UploadKind } from "@/lib/media";
 import { MULTIPART_THRESHOLD, UPLOAD_RULES } from "@/lib/media";
 import { cn, formatBytes } from "@/lib/utils";
+
+const Uploads = createContext<((change: 1 | -1) => void) | null>(null);
+
+/** Around a form with uploads: `uploading` says whether one is still on its way. */
+export function useUploads() {
+  const [count, setCount] = useState(0);
+  // setCount never changes, so neither does this.
+  const [change] = useState(() => (by: 1 | -1) => setCount((n) => n + by));
+  return { uploading: count > 0, change };
+}
+export const UploadsProvider = Uploads.Provider;
+
+export const UPLOAD_WAIT = "A file is still uploading. You can save when it is done.";
 
 export type Uploaded = { key: string; name: string; size: number; type: string; durationSeconds?: number };
 
@@ -118,6 +131,13 @@ export function Uploader({
   const [progress, setProgress] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
+  const report = useContext(Uploads);
+  const busy = progress !== null;
+  useEffect(() => {
+    if (!busy || !report) return;
+    report(1);
+    return () => report(-1);
+  }, [busy, report]);
 
   const start = async (file: File) => {
     setError(null);
@@ -150,20 +170,20 @@ export function Uploader({
 
   return (
     <div className={className}>
-      <p className="mb-2 font-ui text-[14px] font-semibold text-ink">{label}</p>
+      <p className="mb-2 font-ui text-[15px] font-semibold text-ink">{label}</p>
       {current && progress === null ? (
         <div className="flex items-center gap-3 rounded-md border border-line bg-card p-3">
           <span className="grid size-10 shrink-0 place-items-center rounded-md bg-olive text-white">
             <FileCheck2 aria-hidden className="size-5 stroke-[1.75]" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-[14px] font-semibold text-ink">{current.name}</p>
-            {current.size ? <p className="text-[13px] text-muted">{formatBytes(current.size)}</p> : null}
+            <p className="truncate text-[15px] font-semibold text-ink">{current.name}</p>
+            {current.size ? <p className="text-[15px] text-muted">{formatBytes(current.size)}</p> : null}
           </div>
           <button
             type="button"
             onClick={() => input.current?.click()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 font-ui text-[13px] font-semibold text-ink hover:bg-sunken"
+            className="inline-flex h-9 items-center gap-1.5 rounded-md px-3 font-ui text-[15px] font-semibold text-ink hover:bg-sunken"
           >
             <RotateCcw aria-hidden className="size-4 stroke-[2]" /> Replace
           </button>
@@ -197,12 +217,12 @@ export function Uploader({
           {progress === null ? (
             <>
               <CloudUpload aria-hidden className="size-6 stroke-[1.75] text-muted" />
-              <span className="font-ui text-[14px] font-semibold text-ink">Drop a file or click to browse</span>
-              {hint ? <span className="text-[13px] text-muted">{hint}</span> : null}
+              <span className="font-ui text-[15px] font-semibold text-ink">Drop a file or click to browse</span>
+              {hint ? <span className="text-[15px] text-muted">{hint}</span> : null}
             </>
           ) : (
             <div className="w-full max-w-xs">
-              <p className="font-ui text-[14px] font-semibold text-ink">Uploading… {progress}%</p>
+              <p className="font-ui text-[15px] font-semibold text-ink">Uploading… {progress}%</p>
               <div className="mt-3 h-1.5 overflow-hidden rounded-pill bg-black/10">
                 <div className="h-full rounded-pill bg-primary transition-[width] duration-200" style={{ width: `${progress}%` }} />
               </div>
@@ -211,7 +231,7 @@ export function Uploader({
         </button>
       )}
       {error ? (
-        <p role="alert" className="mt-2 text-[13px] text-danger">
+        <p role="alert" className="mt-2 text-[15px] text-danger">
           {error}
         </p>
       ) : null}

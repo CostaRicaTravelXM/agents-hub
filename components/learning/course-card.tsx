@@ -11,16 +11,12 @@ function courseTime(c: Pick<CourseSummary, "durationSeconds" | "estimated_minute
   return c.estimated_minutes ? formatDuration(c.estimated_minutes * 60) : formatDuration(c.durationSeconds);
 }
 
-export function courseMeta(c: Pick<CourseSummary, "lessonCount" | "durationSeconds" | "estimated_minutes" | "moduleCount">) {
-  return `${c.moduleCount} ${c.moduleCount === 1 ? "module" : "modules"} · ${c.lessonCount} ${c.lessonCount === 1 ? "lesson" : "lessons"} · ${courseTime(c)}`;
-}
-
 export function CourseCard({ course, priority }: { course: CourseSummary; priority?: boolean }) {
   const e = course.enrollment;
   const done = Boolean(e?.completed_at);
   const started = Boolean(e) && !done;
   return (
-    <Link href={`/courses/${course.slug}`} className="group flex h-full flex-col rounded-lg">
+    <Link href={`/courses/${course.slug}`} data-tour="course" className="group flex h-full flex-col rounded-lg">
       <div className="relative aspect-[16/10] overflow-hidden rounded-lg bg-sunken">
         <ViewTransition name={`cover-${course.id}`}>
           <Cover imageKey={course.cover_key} alt="" zoomOnHover priority={priority} sizes="(min-width: 1280px) 380px, (min-width: 768px) 45vw, 100vw" />

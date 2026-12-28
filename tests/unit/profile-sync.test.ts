@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
-import { ensureAgentProfile, resetHostAgencies, syncProfileToCrm } from "@/lib/hub/profile-sync";
+import { ensureAgentProfile, pushProfileEdit, resetHostAgencies, syncProfileToCrm } from "@/lib/hub/profile-sync";
 import { resetZohoToken } from "@/lib/zoho/client";
 import type { Viewer } from "@/lib/auth";
 
@@ -77,7 +77,7 @@ describe("sending a completed profile to Zoho", () => {
     const calls = zoho(token(), none(), json({ data: [lead] }), none(), ok("A9"), ok("L1"), ok("L1"), ok("N1"));
     await syncProfileToCrm(viewer());
 
-    expect(calls[3].url).toContain("/Accounts/search?criteria=(Account_Name:equals:Brand New Host)");
+    expect(calls[3].url).toContain("/Accounts/search?criteria=((Account_Name:equals:Brand New Host)and(Partner_Type:equals:Host Agency))");
     expect(calls[4]).toMatchObject({ method: "POST", url: "https://api.zoho.test/crm/v7/Accounts" });
     expect(calls[4].body).toMatchObject({ trigger: [], data: [{ Account_Name: "Brand New Host", Partner_Type: "Host Agency", Account_Status: "Pending Verification" }] });
     expect(calls[5]).toMatchObject({ method: "PUT", url: "https://api.zoho.test/crm/v7/Leads/L1" });
@@ -171,6 +171,44 @@ describe("sending a completed profile to Zoho", () => {
     await syncProfileToCrm(viewer());
     expect(calls).toHaveLength(0);
     expect(db.update).not.toHaveBeenCalled();
+  });
+});
+
+describe("a host agency changed on the profile page", () => {
+  const kate = viewer();
+  beforeEach(() => {
+    resetZohoToken();
+    resetHostAgencies();
+    db.update.mockReset();
+    db.confirmed = true;
+    for (const [k, v] of Object.entries({ ZOHO_CLIENT_ID: "id", ZOHO_CLIENT_SECRET: "secret", ZOHO_REFRESH_TOKEN: "refresh", ZOHO_API_URL: "https://api.zoho.test", ZOHO_ACCOUNTS_URL: "https://accounts.zoho.test" })) vi.stubEnv(k, v);
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const record = (over = {}) => json({ data: [{ id: "C1", First_Name: "Kate", Last_Name: "Moss", Account_Name: { name: "Sunlit Travel" }, Phone: "+1 305", ...over }] });
+
+  it("creates one Zoho does not have, for the team to check, and links it", async () => {
+    const calls = zoho(token(), record(), none(), ok("A9"), ok("C1"));
+    await pushProfileEdit(kate, kate.profile, { name: "Brand New Host" });
+    expect(calls[3]).toMatchObject({ method: "POST", url: "https://api.zoho.test/crm/v7/Accounts" });
+    expect(calls[3].body).toMatchObject({ data: [{ Account_Name: "Brand New Host", Partner_Type: "Host Agency", Account_Status: "Pending Verification" }] });
+    expect(calls[4].body).toEqual({ data: [{ Host_Agency_Name_Contact: { id: "A9" }, Are_you_affliate_to_any_Host_Agency_Name: "Yes" }] });
+  });
+
+  it("uses the one picked from the list, and leaves a note when Zoho says another", async () => {
+    const calls = zoho(token(), record({ Host_Agency_Name_Contact: { name: "Old Host", id: "555555" } }), ok("N1"));
+    await pushProfileEdit(kate, kate.profile, { name: "Cruise Brothers", id: "777777" });
+    expect(calls).toHaveLength(3);
+    expect(calls[2].url).toContain("/Contacts/C1/Notes");
+    expect(JSON.stringify(calls[2].body)).toContain("Host agency: Old Host → Cruise Brothers");
+  });
+
+  it("does nothing about it when this save did not change it", async () => {
+    expect(zoho(token(), record())).toEqual([]);
+    await pushProfileEdit(kate, kate.profile);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });
 

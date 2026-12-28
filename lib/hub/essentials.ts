@@ -37,26 +37,54 @@ const line = (max: number) => z.string().trim().min(1, "Fill this in, or remove 
 
 export const productSchema = z.object({
   name: line(120),
-  /** One or two plain sentences: why it matters on this trip. */
-  why: line(400),
+  /**
+   * One or two plain sentences: why it matters on this trip. A draft may leave it
+   * empty (a product just imported from Amazon); a published collection may not:
+   * see productsMissingWhy().
+   */
+  why: z.string().trim().max(400, "Keep this under 400 characters").optional().default(""),
   priority: z.enum(PRIORITIES),
   /** Search words for the team when choosing the Amazon listing. Never shown to advisors. */
   keywords: z.string().trim().max(200).optional().default(""),
+  /** The product's own page on Amazon. Same rule as the collection's link. */
+  amazon_url: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => normalizeAmazonUrl(v) !== null, { message: "The Amazon link is not an Amazon address. It starts with https://www.amazon.com/ or https://a.co/" })
+    .transform((v) => normalizeAmazonUrl(v) as string)
+    .optional(),
+  /** Amazon's own picture of the product, shown from Amazon's image servers. Never copied. */
+  image_url: z
+    .string()
+    .trim()
+    .max(1000)
+    .refine((v) => normalizeAmazonImageUrl(v) !== null, { message: "The picture link is not an Amazon picture. It starts with https://m.media-amazon.com/" })
+    .transform((v) => normalizeAmazonImageUrl(v) as string)
+    .optional(),
+  /** Amazon's 10-character product code. */
+  asin: z
+    .string()
+    .trim()
+    .regex(/^[A-Z0-9]{10}$/, "The Amazon product code is 10 letters and numbers")
+    .optional(),
 });
 export type Product = z.infer<typeof productSchema>;
+
+export const MAX_PARTS = 8;
+export const MAX_PART_PRODUCTS = 20;
 
 export const sectionSchema = z.object({
   heading: line(120),
   /** The paragraph that opens this part of the story. */
   body: z.string().trim().max(1200).optional().default(""),
-  products: z.array(productSchema).max(20).default([]),
+  products: z.array(productSchema).max(MAX_PART_PRODUCTS, `A part holds up to ${MAX_PART_PRODUCTS} products. Move some to another part.`).default([]),
 });
-export type GuideSection = z.infer<typeof sectionSchema>;
 
 export const guideSchema = z.object({
   /** The place or activity, and what its weather and terrain ask of a traveler. One paragraph per entry. */
   setting: z.array(line(900)).max(4).default([]),
-  sections: z.array(sectionSchema).max(8).default([]),
+  sections: z.array(sectionSchema).max(MAX_PARTS, `A guide holds up to ${MAX_PARTS} parts.`).default([]),
   /** "You do not need to buy": what operators and lodges provide, or what is cheaper there. */
   skip: z.array(line(300)).max(8).default([]),
   /** Luggage and safety notes that apply to this collection. */
@@ -72,12 +100,50 @@ export const EMPTY_GUIDE: Guide = { setting: [], sections: [], skip: [], luggage
 
 /** A guide read from the database. Anything that does not fit the shape becomes an empty guide, never a crash. */
 export function parseGuide(value: unknown): Guide {
-  const r = guideSchema.safeParse(value ?? {});
+  const r = guideSchema.safeParse(dropBadProductLinks(value ?? {}));
   return r.success ? r.data : EMPTY_GUIDE;
 }
 
-export function allProducts(guide: Guide): Product[] {
-  return guide.sections.flatMap((s) => s.products);
+/**
+ * Reading is forgiving where saving is strict: a product whose link, picture or
+ * code is empty or not Amazon's loses that one field, and the guide stays readable.
+ */
+function dropBadProductLinks(value: unknown): unknown {
+  if (!value || typeof value !== "object" || !Array.isArray((value as { sections?: unknown }).sections)) return value;
+  const v = value as { sections: unknown[] };
+  return {
+    ...v,
+    sections: v.sections.map((sec) => {
+      if (!sec || typeof sec !== "object" || !Array.isArray((sec as { products?: unknown }).products)) return sec;
+      const s = sec as { products: unknown[] };
+      return {
+        ...s,
+        products: s.products.map((p) => {
+          if (!p || typeof p !== "object") return p;
+          const { amazon_url, image_url, asin, ...rest } = p as Record<string, unknown>;
+          const out: Record<string, unknown> = rest;
+          if (typeof amazon_url === "string" && normalizeAmazonUrl(amazon_url)) out.amazon_url = amazon_url;
+          if (typeof image_url === "string" && normalizeAmazonImageUrl(image_url)) out.image_url = image_url;
+          if (typeof asin === "string" && /^[A-Z0-9]{10}$/.test(asin.trim())) out.asin = asin;
+          return out;
+        }),
+      };
+    }),
+  };
+}
+
+/** The products that still need their "why it matters" sentence. A collection cannot be published while any is listed. */
+export function productsMissingWhy(guide: { sections: { products: { name: string; why?: string }[] }[] }): string[] {
+  return guide.sections.flatMap((s) => s.products.filter((p) => !(p.why ?? "").trim()).map((p) => p.name.trim() || "(no name)"));
+}
+
+/** The sentence shown when someone tries to publish with products that have no "why it matters". */
+export function missingWhyMessage(names: string[]): string {
+  const shown = names.slice(0, 6).map((n) => `“${n}”`);
+  const more = names.length > shown.length ? ` and ${names.length - shown.length} more` : "";
+  return names.length === 1
+    ? `This collection cannot be published yet: ${shown[0]} has no “Why it matters” sentence. Write it, or save as Draft.`
+    : `This collection cannot be published yet: ${names.length} products have no “Why it matters” sentence (${shown.join(", ")}${more}). Write them, or save as Draft.`;
 }
 
 export function productCount(guide: Guide): number {
@@ -116,6 +182,58 @@ export function normalizeAmazonUrl(input: string | null | undefined): string | n
 
 export function isAmazonUrl(input: string | null | undefined): boolean {
   return normalizeAmazonUrl(input) !== null;
+}
+
+/**
+ * Amazon's picture servers, and their subdomains. A product picture is shown
+ * straight from one of these; any other address is refused.
+ */
+export const AMAZON_IMAGE_HOSTS = ["m.media-amazon.com", "images-na.ssl-images-amazon.com", "images-amazon.com"] as const;
+
+export function isAmazonImageHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return AMAZON_IMAGE_HOSTS.some((base) => h === base || h.endsWith(`.${base}`));
+}
+
+/** The picture address as it will be stored, or null when it is not on one of Amazon's picture servers. */
+export function normalizeAmazonImageUrl(input: string | null | undefined): string | null {
+  const raw = (input ?? "").trim();
+  if (!raw || raw.length > 1000 || /[\s"'<>\\]/.test(raw)) return null;
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) return null;
+  if (!isAmazonImageHost(url.hostname)) return null;
+  if (url.pathname === "/" || url.pathname === "") return null;
+  return url.toString();
+}
+
+const ASIN_IN_PATH = /\/(?:dp|gp\/product|gp\/aw\/d)\/([A-Za-z0-9]{10})(?=[/?#]|$)/;
+
+/** The 10-character product code inside an Amazon product address, or null. */
+export function asinFromUrl(input: string | null | undefined): string | null {
+  const m = ASIN_IN_PATH.exec((input ?? "").trim());
+  return m ? m[1].toUpperCase() : null;
+}
+
+/** The plain product page for a code: no tracking, nothing about who copied it. */
+export function amazonProductUrl(asin: string): string {
+  return `https://www.amazon.com/dp/${asin}`;
+}
+
+/**
+ * A product link as it will be stored. One that names its product code becomes the
+ * plain product page (tracking removed); Amazon's short links are kept as they are.
+ */
+export function cleanProductUrl(input: string | null | undefined): string | null {
+  const url = normalizeAmazonUrl(input);
+  if (!url) return null;
+  const host = new URL(url).hostname;
+  const asin = host.endsWith("amazon.com") ? asinFromUrl(new URL(url).pathname) : null;
+  return asin ? amazonProductUrl(asin) : url;
 }
 
 /** The form field: empty means "not ready yet"; anything else must be an Amazon link. */

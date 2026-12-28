@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ArrowRight, Award, Lock } from "lucide-react";
-import { needsWelcome, requireViewer } from "@/lib/auth";
+import { requireViewer } from "@/lib/auth";
+import { firstRunPending } from "@/lib/hub/intake-server";
 import { getCourseDetail } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { signedGetUrl } from "@/lib/storage";
@@ -16,6 +17,8 @@ import { CompleteControl, DocumentLesson, EmbedVideoLesson, LinkLesson, PdfLesso
 import { LockReason } from "@/components/learning/syllabus";
 import { Button } from "@/components/ui/button";
 import { cn, formatDuration } from "@/lib/utils";
+import { getOfferForCourse } from "@/lib/hub/queries";
+import { CourseNextStep } from "@/components/learning/course-next-step";
 
 export const metadata: Metadata = { title: "Lesson" };
 
@@ -25,11 +28,11 @@ const lessonStepIcon = "grid size-12 shrink-0 place-items-center rounded-pill bg
 export default async function LessonPage({ params }: PageProps<"/learn/[slug]/[lessonId]">) {
   const { slug, lessonId } = await params;
   const viewer = await requireViewer(`/learn/${slug}/${lessonId}`);
-  if (needsWelcome(viewer.profile)) redirect(`/welcome?next=${encodeURIComponent(`/learn/${slug}/${lessonId}`)}`);
+  if (await firstRunPending(viewer)) redirect(`/welcome?next=${encodeURIComponent(`/learn/${slug}/${lessonId}`)}`);
 
   const detail = await getCourseDetail(slug, viewer.id);
   if (!detail) notFound();
-  const { course, modules, enrollment, certificate } = detail;
+  const { course, modules, enrollment, certificate, category } = detail;
 
   const all = flattenLessons(modules);
   const idx = all.findIndex((l) => l.id === lessonId);
@@ -80,8 +83,8 @@ export default async function LessonPage({ params }: PageProps<"/learn/[slug]/[l
 
   const supabase = await createClient();
   const [{ data: lesson }, started] = await Promise.all([
-    supabase.from("lessons").select("*").eq("id", lessonId).single(),
-    supabase.rpc("start_lesson", { p_lesson: lessonId }),
+    supabase.from("lessons").select("*").eq("id", lessonId).maybeSingle().throwOnError(),
+    supabase.rpc("start_lesson", { p_lesson: lessonId }).throwOnError(),
   ]);
   if (!lesson) notFound();
   const progressRow = started.data;
@@ -157,9 +160,10 @@ export default async function LessonPage({ params }: PageProps<"/learn/[slug]/[l
       );
       break;
     case "quiz": {
-      const { data: quiz } = await supabase.rpc("get_quiz", { p_lesson: lesson.id });
-      body = quiz ? (
-        <QuizRunner lessonId={lesson.id} quiz={quiz as unknown as QuizData} nextHref={nextHref} courseHref={`/courses/${slug}`} />
+      const { data } = await supabase.rpc("get_quiz", { p_lesson: lesson.id }).throwOnError();
+      const quiz = data as unknown as QuizData | null;
+      body = quiz?.questions.length ? (
+        <QuizRunner lessonId={lesson.id} quiz={quiz} nextHref={nextHref} courseHref={`/courses/${slug}`} />
       ) : (
         <p className="rounded-lg bg-card p-6 text-muted shadow-card">This quiz has no questions yet.</p>
       );
@@ -196,6 +200,13 @@ export default async function LessonPage({ params }: PageProps<"/learn/[slug]/[l
           <div className={cn("mx-auto mt-8 w-full px-4 md:px-8", lesson.type === "pdf" ? "max-w-[1200px]" : "max-w-[900px]")}>{body}</div>
         </>
       )}
+
+      {/* The course is done: one next step, under the lesson and above the way back. */}
+      {enrollment?.completed_at ? (
+        <div className="mx-auto mt-10 w-full max-w-[900px] px-4 md:px-8">
+          <CourseNextStep courseSlug={slug} kind={!category || category.slug === "masterclasses" ? "masterclass" : "course"} offer={await getOfferForCourse(course.id)} />
+        </div>
+      ) : null}
 
       <nav aria-label="Lessons" className="mx-auto mt-10 grid w-full max-w-[900px] gap-3 px-4 sm:grid-cols-2 md:px-8">
         {prev ? (

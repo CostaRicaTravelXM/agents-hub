@@ -121,6 +121,12 @@ describe("Zoho CRM client", () => {
     expect(calls[3].auth).toBe("Zoho-oauthtoken tok-2");
   });
 
+  it("does not ask for a new token when Zoho refuses for another reason, like a missing permission", async () => {
+    const calls = zoho(token(), json({ code: "OAUTH_SCOPE_MISMATCH", message: "invalid oauth scope" }, 401));
+    expect(await findAdvisor("a@b.test")).toMatchObject({ ok: false, message: expect.stringContaining("OAUTH_SCOPE_MISMATCH") });
+    expect(calls).toHaveLength(2);
+  });
+
   it("never throws: a refused refresh token, an outage and a timeout all come back as results", async () => {
     zoho(json({ error: "invalid_code" }, 400));
     expect(await findAdvisor("a@b.test")).toMatchObject({ ok: false, reason: "auth" });

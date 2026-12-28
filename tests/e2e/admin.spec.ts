@@ -45,7 +45,7 @@ test.describe("admin CMS", () => {
     await page.goto(`${courseUrl.split("?")[0]}?tab=access`);
     await page.getByText("Published", { exact: true }).click();
     await page.getByText("Selected groups only").click();
-    await page.getByRole("checkbox").first().check();
+    await page.getByRole("checkbox", { name: /Partner Agencies 2027/ }).check();
     await page.getByRole("button", { name: "Save access" }).click();
     await expect(page.getByText("Course published")).toBeVisible();
 
@@ -68,7 +68,7 @@ test.describe("admin CMS", () => {
 
   test("analytics and exports load for staff", async ({ page }) => {
     await signIn(page, "content@travelxm.test");
-    await page.goto("/admin");
+    await page.goto("/admin/overview");
     await expect(page.getByRole("heading", { name: "Learning overview" })).toBeVisible();
     await expect(page.getByText("Registered agents")).toBeVisible();
     await expect(page.getByText("Certified agents")).toBeVisible();

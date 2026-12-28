@@ -17,9 +17,10 @@ insert into auth.users (id, email, email_confirmed_at, raw_user_meta_data, aud, 
    '{"first_name":"Sam","last_name":"Staff","hub_signup":true}', 'authenticated', 'authenticated');
 update public.profiles set role = 'content_manager' where id = '00000000-0000-0000-0000-0000000000b4';
 
+-- Offer dates follow the day in Costa Rica (hub_today), not the UTC day of current_date.
 insert into public.hub_offers (id, slug, title, status, valid_until) values
-  ('00000000-0000-0000-0000-0000000000d1', 'live-offer', 'Live offer', 'published', current_date + 10),
-  ('00000000-0000-0000-0000-0000000000d2', 'old-offer', 'Expired offer', 'published', current_date - 1),
+  ('00000000-0000-0000-0000-0000000000d1', 'live-offer', 'Live offer', 'published', public.hub_today() + 10),
+  ('00000000-0000-0000-0000-0000000000d2', 'old-offer', 'Expired offer', 'published', public.hub_today() - 1),
   ('00000000-0000-0000-0000-0000000000d3', 'open-offer', 'No end date', 'published', null);
 insert into public.hub_books (id, slug, title, file_key, status) values
   ('00000000-0000-0000-0000-0000000000e1', 'pub-book', 'Published book', 'documents/books/x.pdf', 'published'),

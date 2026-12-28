@@ -2,6 +2,7 @@
 
 import { ModuleError } from "@/components/hub/states";
 
-export default function Error({ reset }: { error: Error; reset: () => void }) {
-  return <ModuleError title="Books could not be loaded" reset={reset} />;
+// `retry` asks the server for the page again; `reset` only redraws what was already loaded.
+export default function Error({ retry, reset }: { error: unknown; retry?: () => void; reset: () => void }) {
+  return <ModuleError title="Books could not be loaded" reset={retry ?? reset} />;
 }

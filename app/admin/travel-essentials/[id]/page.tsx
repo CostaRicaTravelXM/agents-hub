@@ -4,16 +4,17 @@ import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
 import { requirePermission } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { deleteEssential } from "@/app/actions/travel-essentials";
+import { MoreMenu } from "@/components/admin/editor";
 import { ViewOnly } from "@/components/admin/permissions";
 import { AdminHeader } from "@/components/admin/ui";
 import { EssentialForm } from "@/components/admin/essential-form";
 import { Button } from "@/components/ui/button";
-import { StatusDot } from "@/components/ui/surface";
+import { STATUS_TONE, StatusDot } from "@/components/ui/surface";
 import { LAYERS, parseGuide, type Layer } from "@/lib/hub/essentials";
 
 export const metadata: Metadata = { title: "Edit collection" };
 
-const tone = { published: "success", draft: "warning", archived: "muted" } as const;
 const asLayer = (v: string): Layer => ((LAYERS as readonly string[]).includes(v) ? (v as Layer) : "general");
 
 export default async function EditEssentialPage({ params }: PageProps<"/admin/travel-essentials/[id]">) {
@@ -34,18 +35,29 @@ export default async function EditEssentialPage({ params }: PageProps<"/admin/tr
         title={item.title}
         description={
           <span className="inline-flex items-center gap-2 capitalize">
-            <StatusDot tone={tone[item.status]} /> {item.status}
+            <StatusDot tone={STATUS_TONE[item.status]} /> {item.status}
             <span className="normal-case">· {item.amazon_url ? "Amazon link added" : "No Amazon link yet: advisors see “Coming soon”"}</span>
           </span>
         }
         actions={
-          item.status === "published" ? (
-            <Button asChild variant="secondary">
-              <Link href={`/travel-essentials/${item.slug}`} target="_blank">
-                <Eye aria-hidden /> View as agent
-              </Link>
-            </Button>
-          ) : null
+          <>
+            {item.status === "published" ? (
+              <Button asChild variant="secondary">
+                <Link href={`/travel-essentials/${item.slug}`} target="_blank">
+                  <Eye aria-hidden /> View as agent
+                </Link>
+              </Button>
+            ) : null}
+            <MoreMenu
+              remove={{
+                run: deleteEssential.bind(null, item.id),
+                label: "Delete this collection",
+                title: `Delete “${item.title}”?`,
+                body: "Advisors will no longer see it, and links to its page stop working. This cannot be undone.",
+                after: "/admin/travel-essentials",
+              }}
+            />
+          </>
         }
       />
       <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
@@ -64,6 +76,7 @@ export default async function EditEssentialPage({ params }: PageProps<"/admin/tr
               amazon_url: item.amazon_url,
               sort_order: item.sort_order,
               status: item.status,
+              updated_at: item.updated_at,
             }}
             others={others}
           />

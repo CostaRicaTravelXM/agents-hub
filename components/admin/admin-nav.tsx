@@ -1,118 +1,41 @@
 "use client";
 
-import { useId } from "react";
+import { useId, useOptimistic, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  BadgePercent,
-  Bell,
-  BookMarked,
-  BookOpen,
-  ChartNoAxesCombined,
-  ChevronLeft,
-  CircleQuestionMark,
-  FileDown,
-  ImageUp,
-  KeyRound,
-  Link2,
-  MailCheck,
-  MessagesSquare,
-  Menu as MenuIcon,
-  PlaneTakeoff,
-  ShieldCheck,
-  ShoppingBag,
-  Tags,
-  UserRound,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { ChevronLeft, Menu as MenuIcon } from "lucide-react";
+import { adminMenu } from "@/components/admin/admin-menu";
+import { StaffSwitch } from "@/components/quotes/staff-switch";
+import { ReplayTours } from "@/components/shell/replay-tours";
 import { RoleLine, ViewSwitch } from "@/components/shell/view-switch";
 import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
 import { cn } from "@/lib/utils";
-import { allows, type ModuleKey, type Permissions } from "@/lib/permissions";
+import type { Permissions } from "@/lib/permissions";
 
-/** An item shows when the role can view its area; the ones without an area are for admins only. */
-type Item = { href: string; label: string; icon: LucideIcon; area?: ModuleKey; exact?: boolean; also?: string };
-type Access = { isAdmin: boolean; permissions: Permissions };
-type Group = { label: string; items: Item[] };
+type Access = { isAdmin: boolean; permissions: Permissions; menu: "simple" | "advanced" };
 
-/** The admin menu, grouped by what the team comes here to do. */
-const groups: Group[] = [
-  {
-    label: "Insights",
-    items: [
-      { href: "/admin", label: "Overview", area: "overview", icon: ChartNoAxesCombined, exact: true },
-      { href: "/admin/reports", label: "Reports", area: "reports", icon: MailCheck },
-    ],
-  },
-  {
-    label: "Learning",
-    items: [
-      { href: "/admin/courses", label: "Courses", area: "courses", icon: BookOpen, also: "/admin/lessons" },
-      { href: "/admin/categories", label: "Categories", area: "categories", icon: Tags },
-    ],
-  },
-  {
-    label: "People",
-    items: [
-      { href: "/admin/agents", label: "Agents", area: "agents", icon: UserRound },
-      { href: "/admin/groups", label: "Groups", area: "groups", icon: Users },
-      { href: "/admin/team", label: "Team", icon: ShieldCheck },
-      { href: "/admin/roles", label: "Roles", icon: KeyRound },
-    ],
-  },
-  {
-    label: "Sales",
-    items: [
-      { href: "/admin/quotes", label: "Quotes", area: "quotes", icon: MessagesSquare },
-      { href: "/admin/notifications", label: "Notifications", area: "notifications", icon: Bell },
-    ],
-  },
-  {
-    label: "Hub content",
-    items: [
-      { href: "/admin/fam-trips", label: "FAM Trips", area: "fam_trips", icon: PlaneTakeoff },
-      { href: "/admin/offers", label: "Offers", area: "offers", icon: BadgePercent },
-      { href: "/admin/books", label: "Books", area: "books", icon: BookMarked },
-      { href: "/admin/links", label: "Links", area: "links", icon: Link2 },
-      { href: "/admin/travel-essentials", label: "Travel Essentials", area: "travel_essentials", icon: ShoppingBag },
-      { href: "/admin/faqs", label: "FAQs", area: "faqs", icon: CircleQuestionMark },
-    ],
-  },
-  {
-    label: "Tools",
-    items: [
-      { href: "/admin/tools/pdf-optimizer", label: "PDF Optimizer", icon: FileDown },
-      { href: "/admin/tools/email-images", label: "Email Images", icon: ImageUp },
-    ],
-  },
-];
-
-const under = (pathname: string, base: string) => pathname === base || pathname.startsWith(`${base}/`);
-
-function Links({ isAdmin, permissions, onNavigate }: Access & { onNavigate?: () => void }) {
+function Links({ isAdmin, permissions, menu }: Access) {
   const pathname = usePathname();
   const uid = useId();
+  const [shown, setShown] = useOptimistic(menu);
+  const { groups, active: current, shorter } = adminMenu({ isAdmin, permissions, advanced: shown === "advanced", pathname });
   return (
     <nav aria-label="Admin" className="flex flex-col gap-5">
       {groups.map((group, index) => {
-        const items = group.items.filter((i) => (i.area ? allows(permissions, i.area, "read") : isAdmin));
-        if (!items.length) return null;
         const id = `${uid}-group-${index}`;
         return (
           <div key={group.label} role="group" aria-labelledby={id}>
-            <p id={id} data-nav-label className="mb-1 truncate px-3 font-ui text-[13px] font-semibold text-muted">
+            <p id={id} data-nav-label className="mb-1 truncate px-3 font-ui text-[15px] font-semibold text-muted">
               {group.label}
             </p>
             <ul className="flex flex-col gap-0.5">
-              {items.map((item) => {
-                const active = item.exact ? pathname === item.href : under(pathname, item.href) || Boolean(item.also && under(pathname, item.also));
+              {group.items.map((item) => {
+                const active = item.href === current;
                 const Icon = item.icon;
                 return (
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      onClick={onNavigate}
                       aria-current={active ? "page" : undefined}
                       className={cn(
                         "group flex h-11 items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold whitespace-nowrap transition-colors duration-120 ease-standard",
@@ -132,13 +55,22 @@ function Links({ isAdmin, permissions, onNavigate }: Access & { onNavigate?: () 
       <div className="border-t border-line pt-3">
         <Link
           href="/dashboard"
-          onClick={onNavigate}
           className="flex h-11 items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold whitespace-nowrap text-body transition-colors duration-120 ease-standard hover:bg-sunken hover:text-ink"
         >
           <ChevronLeft aria-hidden className="size-5 shrink-0 stroke-[1.75] text-muted" />
           <span data-nav-label className="min-w-0 truncate">Back to the Hub</span>
         </Link>
+        <ReplayTours
+          home="/admin"
+          className="flex h-11 w-full items-center gap-3 rounded-md px-3 font-ui text-[15px] font-semibold whitespace-nowrap text-body transition-colors duration-120 ease-standard hover:bg-sunken hover:text-ink"
+        />
       </div>
+      {shorter ? (
+        <div className="sticky bottom-0 -mx-1 border-t border-line bg-page px-1 pt-3 pb-1 max-lg:-bottom-6 max-lg:-mb-6 max-lg:bg-card max-lg:pb-6">
+          <StaffSwitch pref="menu" value={shown} onShow={(v) => setShown(v as Access["menu"])} />
+          <p className="mt-2 px-1 text-[15px] leading-snug text-muted">{shown === "simple" ? "Press Advanced to see every part of Admin." : "Press Simple to see only the everyday parts."}</p>
+        </div>
+      ) : null}
     </nav>
   );
 }
@@ -148,15 +80,19 @@ export function AdminSidebarNav(access: Access) {
 }
 
 export function AdminMobileNav({ roleName, ...access }: Access & { roleName: string }) {
+  const [open, setOpen] = useState(false);
   return (
-    <Dialog>
-      <DialogTrigger aria-label="Open admin menu" className="grid size-10 place-items-center rounded-md text-ink hover:bg-sunken">
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger data-tour="admin-menu" aria-label="Open admin menu" className="grid size-11 place-items-center rounded-md text-ink hover:bg-sunken">
         <MenuIcon aria-hidden className="size-5 stroke-[1.75]" />
       </DialogTrigger>
       <DialogContent title="Admin portal" side="sheet">
-        <ViewSwitch current="admin" />
-        <RoleLine roleName={roleName} className="mt-2 mb-5" />
-        <Links {...access} />
+        {/* The menu stays mounted from page to page, so choosing one has to put it away. */}
+        <div onClick={(e) => (e.target as Element).closest("a") && setOpen(false)}>
+          <ViewSwitch current="admin" />
+          <RoleLine roleName={roleName} className="mt-2 mb-5" />
+          <Links {...access} />
+        </div>
       </DialogContent>
     </Dialog>
   );

@@ -6,7 +6,7 @@ export function mailConfigured() {
   return Boolean(env.smtp);
 }
 
-export type Mail = { to: string[]; subject: string; html: string; text: string };
+export type Mail = { to: string[]; subject: string; html: string; text: string; attachments?: { filename: string; content: Buffer; contentType: string }[]; /** "<id@host>". The same on every try of the same email. */ messageId?: string; /** The emails this one belongs with, oldest first: mail programs show them as one conversation. */ references?: string[]; replyTo?: string };
 
 /**
  * Sends one email through the TravelXM SMTP account (Zoho in production, Mailpit
@@ -33,6 +33,10 @@ export async function sendMail(mail: Mail): Promise<void> {
       subject: mail.subject,
       html: mail.html,
       text: mail.text,
+      ...(mail.attachments?.length ? { attachments: mail.attachments } : {}),
+      ...(mail.messageId ? { messageId: mail.messageId } : {}),
+      ...(mail.references?.length ? { references: mail.references, inReplyTo: mail.references[0] } : {}),
+      ...(mail.replyTo ? { replyTo: mail.replyTo } : {}),
     });
   } finally {
     transport.close();

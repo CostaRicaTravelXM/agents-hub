@@ -1,15 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ExternalLink, Link2, Pencil, Plus, Trash2 } from "lucide-react";
+import { ExternalLink, Link2, Pencil, Plus } from "lucide-react";
 import { deleteLink, saveLink } from "@/app/actions/hub-admin";
 import { Button } from "@/components/ui/button";
 import { Field, Input, NativeSelect } from "@/components/ui/form";
-import { Confirm, Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
-import { Badge } from "@/components/ui/surface";
+import { Dialog, DialogContent, DialogTrigger } from "@/components/ui/overlay";
+import { MoreMenu } from "@/components/admin/editor";
+import { rowButton } from "@/components/admin/faq-admin-list";
+import { Badge, EmptyState } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
 import { useCan } from "@/components/admin/permissions";
 import type { Tables } from "@/lib/database.types";
+import { keepPage } from "@/lib/keep-page";
 
 type HubLink = Tables<"hub_links">;
 const GROUP_LABEL: Record<string, string> = {
@@ -29,7 +32,7 @@ function LinkForm({ link, onDone }: { link?: HubLink; onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await saveLink(link?.id ?? null, {
+          const r = await keepPage(saveLink)(link?.id ?? null, {
             group_key: group,
             title,
             description,
@@ -68,22 +71,25 @@ export function LinksEditor({ links }: { links: HubLink[] }) {
   const [editing, setEditing] = useState<string | null>(null);
   const canCreate = useCan("create");
   const canEdit = useCan("update");
-  const canDelete = useCan("delete");
+  const add = canCreate ? (
+    <div data-tour="add" className="w-fit">
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogTrigger asChild>
+          <Button>
+            <Plus aria-hidden /> New link
+          </Button>
+        </DialogTrigger>
+        <DialogContent title="New link" description="A folder or page advisors open from the Hub." side="sheet">
+          <LinkForm onDone={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+    </div>
+  ) : null;
+  if (!links.length) return <EmptyState icon={<Link2 aria-hidden />} title="No links yet" body="Add the folders and pages advisors open from the Hub, such as a Google Drive folder." action={add} />;
   return (
-    <div>
-      <div className={canCreate ? "mb-5" : "hidden"}>
-        <Dialog open={adding} onOpenChange={setAdding}>
-          <DialogTrigger asChild>
-            <Button>
-              <Plus aria-hidden /> New link
-            </Button>
-          </DialogTrigger>
-          <DialogContent title="New link" description="A folder or page agents should be able to open from the Hub." side="sheet">
-            <LinkForm onDone={() => setAdding(false)} />
-          </DialogContent>
-        </Dialog>
-      </div>
-      <ul className="grid gap-3 md:grid-cols-2">
+    <div className="space-y-5">
+      {add}
+      <ul data-tour="list" className="grid gap-3 md:grid-cols-2">
         {links.map((l) => (
           <li key={l.id} className="flex items-start gap-4 rounded-lg bg-card p-5 shadow-card">
             <span className="grid size-10 shrink-0 place-items-center rounded-md bg-sunken text-body">
@@ -91,41 +97,27 @@ export function LinksEditor({ links }: { links: HubLink[] }) {
             </span>
             <div className="min-w-0 flex-1">
               <p className="font-ui text-[16px] font-semibold text-ink">{l.title}</p>
-              {l.description ? <p className="mt-0.5 text-[14px] text-muted">{l.description}</p> : null}
-              <a href={l.url} target="_blank" rel="noopener noreferrer" className="xm-link mt-1 inline-flex max-w-full items-center gap-1 truncate text-[13px]">
+              {l.description ? <p className="mt-0.5 text-[15px] text-muted">{l.description}</p> : null}
+              <a href={l.url} target="_blank" rel="noopener noreferrer" className="xm-link mt-1 inline-flex max-w-full items-center gap-1 truncate text-[15px]">
                 <span className="truncate">{l.url}</span> <ExternalLink aria-hidden className="size-3.5 shrink-0 stroke-[2]" />
               </a>
               <div className="mt-2">
                 <Badge tone="neutral">{GROUP_LABEL[l.group_key] ?? l.group_key}</Badge>
               </div>
+              <div className="mt-4 flex flex-wrap gap-2">
+                {canEdit ? (
+                  <Dialog open={editing === l.id} onOpenChange={(o) => setEditing(o ? l.id : null)}>
+                    <DialogTrigger aria-label={`Edit ${l.title}`} className={rowButton}>
+                      <Pencil aria-hidden /> Edit
+                    </DialogTrigger>
+                    <DialogContent title={`Edit ${l.title}`} side="sheet">
+                      <LinkForm link={l} onDone={() => setEditing(null)} />
+                    </DialogContent>
+                  </Dialog>
+                ) : null}
+                <MoreMenu name={l.title} remove={{ run: () => deleteLink(l.id), label: "Delete this link", title: `Delete “${l.title}”?` }} />
+              </div>
             </div>
-            {canEdit ? (
-              <Dialog open={editing === l.id} onOpenChange={(o) => setEditing(o ? l.id : null)}>
-                <DialogTrigger aria-label={`Edit ${l.title}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-ink">
-                  <Pencil aria-hidden className="size-4 stroke-[2]" />
-                </DialogTrigger>
-                <DialogContent title={`Edit ${l.title}`} side="sheet">
-                  <LinkForm link={l} onDone={() => setEditing(null)} />
-                </DialogContent>
-              </Dialog>
-            ) : null}
-            {canDelete ? (
-              <Confirm
-                trigger={
-                  <button type="button" aria-label={`Delete ${l.title}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
-                    <Trash2 aria-hidden className="size-4 stroke-[2]" />
-                  </button>
-                }
-                title={`Delete “${l.title}”?`}
-                body="Agents will no longer see this link."
-                confirmLabel="Delete"
-                destructive
-                onConfirm={async () => {
-                  const r = await deleteLink(l.id);
-                  if (!r.ok) notify.error("Not deleted", { description: r.error });
-                }}
-              />
-            ) : null}
           </li>
         ))}
       </ul>

@@ -6,6 +6,7 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
   UploadPartCommand,
@@ -163,11 +164,33 @@ export async function getObjectBytes(bucket: BucketKind, key: string): Promise<U
   }
 }
 
-export async function deleteObject(bucket: BucketKind, key: string | null | undefined) {
-  if (!key || isPassThrough(key)) return;
+/** Best effort: a stray object is cheaper than a failed save. False when it could not be deleted. */
+export async function deleteObject(bucket: BucketKind, key: string | null | undefined): Promise<boolean> {
+  if (!key || isPassThrough(key)) return true;
   try {
     await s3().send(new DeleteObjectCommand({ Bucket: buckets[bucket], Key: key }));
-  } catch {
-    // Deleting media is best-effort; a stray object is cheaper than a failed save.
+    return true;
+  } catch (e) {
+    console.error("deleteObject", key, (e as Error)?.name);
+    return false;
+  }
+}
+
+/** Deletes everything stored under a folder ("books/<id>/"), except what starts with `keep`. False when something may be left. */
+export async function deleteFolder(bucket: BucketKind, folder: `${string}/`, keep?: string): Promise<boolean> {
+  try {
+    let all = true;
+    let after: string | undefined;
+    do {
+      const page = await s3().send(new ListObjectsV2Command({ Bucket: buckets[bucket], Prefix: folder, StartAfter: after, MaxKeys: 100 }));
+      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [o.Key] : []));
+      const gone = await Promise.all(keys.filter((k) => !keep || !k.startsWith(keep)).map((k) => deleteObject(bucket, k)));
+      all &&= gone.every(Boolean);
+      after = page.IsTruncated ? keys.at(-1) : undefined;
+    } while (after);
+    return all;
+  } catch (e) {
+    console.error("deleteFolder", folder, (e as Error)?.name);
+    return false;
   }
 }

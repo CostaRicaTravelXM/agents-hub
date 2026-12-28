@@ -2,16 +2,18 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Eye } from "lucide-react";
-import { can, requirePermission } from "@/lib/auth";
+import { requirePermission } from "@/lib/auth";
 import { ViewOnly } from "@/components/admin/permissions";
 import { createClient } from "@/lib/supabase/server";
 import { LESSON_TYPE_LABEL, type LessonType } from "@/lib/course";
 import { AdminHeader, Kpi, Panel, Table, Td, Th } from "@/components/admin/ui";
+import { deleteCourse } from "@/app/actions/admin";
+import { MoreMenu } from "@/components/admin/editor";
 import { CourseForm } from "@/components/admin/course-form";
 import { StructureEditor, type EditorModule } from "@/components/admin/structure-editor";
-import { AccessEditor, DangerZone, ResourcesEditor } from "@/components/admin/course-settings";
+import { AccessEditor, ResourcesEditor } from "@/components/admin/course-settings";
 import { Button } from "@/components/ui/button";
-import { Badge, StatusDot } from "@/components/ui/surface";
+import { Badge, STATUS_TONE, StatusDot } from "@/components/ui/surface";
 import { cn, formatNumber } from "@/lib/utils";
 
 export const metadata: Metadata = { title: "Course builder" };
@@ -20,8 +22,8 @@ const TABS = [
   { id: "details", label: "Details" },
   { id: "structure", label: "Modules & lessons" },
   { id: "access", label: "Access" },
-  { id: "resources", label: "Resources" },
-  { id: "analytics", label: "Analytics" },
+  { id: "resources", label: "Files & links" },
+  { id: "analytics", label: "Numbers" },
 ] as const;
 type Tab = (typeof TABS)[number]["id"];
 
@@ -34,7 +36,7 @@ type Funnel = {
 function lessonReady(l: { type: LessonType; video_key: string | null; file_key: string | null; external_url: string | null; body: unknown }, quizCount: number) {
   switch (l.type) {
     case "video":
-      return Boolean(l.video_key);
+      return Boolean(l.video_key || l.external_url);
     case "pdf":
     case "document":
       return Boolean(l.file_key);
@@ -48,7 +50,7 @@ function lessonReady(l: { type: LessonType; video_key: string | null; file_key: 
 }
 
 export default async function CourseBuilder({ params, searchParams }: PageProps<"/admin/courses/[id]">) {
-  const viewer = await requirePermission("courses");
+  await requirePermission("courses");
   const { id } = await params;
   const sp = await searchParams;
   const tab: Tab = TABS.some((t) => t.id === sp.tab) ? (sp.tab as Tab) : "details";
@@ -84,19 +86,13 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
   const lessonCount = modules.reduce((s, m) => s + m.lessons.length, 0);
   const notReady = modules.reduce((s, m) => s + m.lessons.filter((l) => !l.ready).length, 0);
 
-  const statusTone = { published: "success", draft: "warning", archived: "muted" } as const;
 
   let body: React.ReactNode = null;
   if (tab === "details") {
     const { data: categories } = await supabase.from("categories").select("id, name").order("sort_order");
     body = (
-      <div className="space-y-6">
-        <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
-          <CourseForm course={course} categories={categories ?? []} />
-        </div>
-        <Panel title="Danger zone">
-          <DangerZone courseId={course.id} title={course.title} canDelete={can(viewer, "courses", "delete")} />
-        </Panel>
+      <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
+        <CourseForm course={course} categories={categories ?? []} />
       </div>
     );
   } else if (tab === "structure") {
@@ -137,14 +133,14 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
     body = (
       <div className="space-y-6">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4 md:gap-4">
-          <Kpi label="Enrolled agents" value={formatNumber(f.enrolled)} />
+          <Kpi label="Started the course" value={formatNumber(f.enrolled)} />
           <Kpi label="Completed" value={formatNumber(f.completed)} />
-          <Kpi label="Completion rate" value={`${f.enrolled ? Math.round((f.completed / f.enrolled) * 100) : 0}%`} />
-          <Kpi label="Biggest drop-off" value={worst?.stalled ? formatNumber(worst.stalled) : "–"} detail={worst?.stalled ? worst.title : "No one is stuck"} />
+          <Kpi label="Finished it" value={`${f.enrolled ? Math.round((f.completed / f.enrolled) * 100) : 0}%`} />
+          <Kpi label="Most stop at" value={worst?.stalled ? formatNumber(worst.stalled) : "–"} detail={worst?.stalled ? worst.title : "No one is stuck"} />
         </div>
         <Panel
-          title="Lesson funnel and drop-off points"
-          description="Started and completed count agents. Stalled counts unfinished enrollments whose next required lesson is this one."
+          title="Where advisors stop"
+          description="“Stopped here” counts the advisors whose next lesson is this one."
         >
           <Table className="shadow-none">
             <thead>
@@ -153,8 +149,8 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
                 <Th>Lesson</Th>
                 <Th className="text-right">Started</Th>
                 <Th className="text-right">Completed</Th>
-                <Th className="text-right">Avg watched</Th>
-                <Th>Stalled here</Th>
+                <Th className="text-right">Watched</Th>
+                <Th>Stopped here</Th>
               </tr>
             </thead>
             <tbody>
@@ -165,7 +161,7 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
                     <Link href={`/admin/lessons/${l.id}`} className="font-semibold text-ink hover:text-link">
                       {l.title}
                     </Link>
-                    <p className="text-[13px] text-muted">
+                    <p className="text-[15px] text-muted">
                       {l.module_title} · {LESSON_TYPE_LABEL[l.type]}
                       {l.is_required ? "" : " · optional"}
                     </p>
@@ -198,21 +194,32 @@ export default async function CourseBuilder({ params, searchParams }: PageProps<
         description={
           <span className="inline-flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-2 capitalize">
-              <StatusDot tone={statusTone[course.status]} /> {course.status}
+              <StatusDot tone={STATUS_TONE[course.status]} /> {course.status}
             </span>
             {course.visibility === "groups" ? <Badge tone="warning">Groups only</Badge> : <Badge tone="neutral">Everyone</Badge>}
             <span>
-              {modules.length} modules · {lessonCount} lessons
+              {modules.length} {modules.length === 1 ? "module" : "modules"} · {lessonCount} {lessonCount === 1 ? "lesson" : "lessons"}
             </span>
-            {notReady ? <Badge tone="warning">{notReady} lessons need content</Badge> : null}
+            {notReady ? <Badge tone="warning">{notReady} {notReady === 1 ? "lesson needs" : "lessons need"} content</Badge> : null}
           </span>
         }
         actions={
-          <Button asChild variant="secondary">
-            <Link href={`/courses/${course.slug}`} target="_blank">
-              <Eye aria-hidden /> Preview as agent
-            </Link>
-          </Button>
+          <>
+            <Button asChild variant="secondary">
+              <Link href={`/courses/${course.slug}`} target="_blank">
+                <Eye aria-hidden /> View as agent
+              </Link>
+            </Button>
+            <MoreMenu
+              remove={{
+                run: deleteCourse.bind(null, course.id),
+                label: "Delete this course",
+                title: `Delete “${course.title}”?`,
+                body: "Its lessons, its files (videos, PDFs and pictures), every advisor’s progress and their certificates are deleted for good. Nothing can be recovered. To keep them, choose Archived in Access instead.",
+                after: "/admin/courses",
+              }}
+            />
+          </>
         }
       />
       <nav aria-label="Course builder sections" className="scrollbar-none mb-6 flex gap-6 overflow-x-auto border-b border-line">

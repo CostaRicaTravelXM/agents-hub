@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
 import { Award, BookOpenText, FileText, ListChecks, PlayCircle, RotateCcw, Users } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
 import { getCourseDetail } from "@/lib/queries";
@@ -13,6 +14,8 @@ import { Button } from "@/components/ui/button";
 import { StickyCta } from "@/components/hub/sticky-cta";
 import { Badge, ProgressRing } from "@/components/ui/surface";
 import { formatDate, formatDuration } from "@/lib/utils";
+import { getOfferForCourse } from "@/lib/hub/queries";
+import { CourseNextStep } from "@/components/learning/course-next-step";
 
 export async function generateMetadata({ params }: PageProps<"/courses/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -29,7 +32,9 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
   const { course, modules, enrollment, resources, certificate, category } = detail;
 
   const supabase = await createClient();
-  await supabase.rpc("log_event", { p_event: "course_view", p_course: course.id });
+  after(async () => {
+    await supabase.rpc("log_event", { p_event: "course_view", p_course: course.id });
+  });
 
   const lessons = flattenLessons(modules);
   const required = lessons.filter((l) => l.is_required);
@@ -44,6 +49,12 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
     quiz: lessons.filter((l) => l.type === "quiz").length,
   };
   const completed = Boolean(enrollment?.completed_at);
+  // Only looked up once the course is done. Never throws: the page and the certificate do not wait on it.
+  const nextOffer = completed ? await getOfferForCourse(course.id) : null;
+  // A masterclass is called one; a course filed anywhere else carries its own category's name.
+  const isMasterclass = !category || category.slug === "masterclasses";
+  const kind = isMasterclass ? "Masterclass" : category.name;
+  const back = isMasterclass ? { href: "/courses", label: "Masterclasses" } : { href: `/courses?category=${category.slug}`, label: category.name };
   const cta = !enrollment
     ? { label: "Start course", icon: PlayCircle }
     : completed
@@ -55,17 +66,18 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
       <CourseHero
         courseId={course.id}
         coverKey={course.cover_key}
-        meta={`Masterclass · ${formatDuration(totalSeconds)}`}
+        meta={`${kind} · ${formatDuration(totalSeconds)}`}
         title={course.title}
         subtitle={course.subtitle}
-        back={{ href: "/courses", label: "Masterclasses" }}
+        back={back}
       />
 
       <div className="xm-container mt-8 grid gap-8 md:mt-12 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-12">
         <div className="min-w-0 space-y-12">
+          {completed ? <CourseNextStep courseSlug={course.slug} kind={isMasterclass ? "masterclass" : "course"} offer={nextOffer} /> : null}
           <section aria-labelledby="about-heading">
             <h2 id="about-heading" className="xm-title-sm">
-              About this masterclass
+              About this {isMasterclass ? "masterclass" : "course"}
             </h2>
             <p className="xm-body mt-4 max-w-2xl">{course.description}</p>
             <div className="mt-5 flex flex-wrap gap-2">
@@ -116,7 +128,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
             </div>
 
             {next ? (
-              <Button asChild block size="lg" className="mt-6 hidden lg:inline-flex">
+              <Button asChild block size="lg" variant={completed ? "secondary" : "solid"} className="mt-6 hidden lg:inline-flex">
                 <Link href={lessonHref(course.slug, next.id)}>
                   <cta.icon aria-hidden /> {cta.label}
                 </Link>
@@ -182,7 +194,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[slug]"
       </div>
       {next ? (
         <StickyCta>
-          <Button asChild block size="lg">
+          <Button asChild block size="lg" variant={completed ? "secondary" : "solid"}>
             <Link href={lessonHref(course.slug, next.id)}>
               <cta.icon aria-hidden /> {cta.label}
             </Link>

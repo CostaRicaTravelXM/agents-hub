@@ -1,6 +1,6 @@
 import "server-only";
 import { createServiceClient } from "@/lib/supabase/server";
-import { INDEPENDENT_COMPANY } from "@/lib/zoho/fields";
+import { INDEPENDENT_COMPANY, PLACEHOLDER_COMPANY } from "@/lib/zoho/fields";
 
 export type AdvisorDetails = {
   firstName?: string | null;
@@ -17,7 +17,9 @@ export type AdvisorDetails = {
 export function advisorMetadata(d: AdvisorDetails) {
   const first = d.firstName?.trim() ?? "";
   const last = d.lastName?.trim() ?? "";
-  const company = d.company?.trim() ?? "";
+  // Zoho's placeholder for a blank agency is not an agency name.
+  const typed = d.company?.trim() ?? "";
+  const company = typed.toLowerCase() === PLACEHOLDER_COMPANY.toLowerCase() ? "" : typed;
   const independent = Boolean(d.isIndependent) || company.toLowerCase() === INDEPENDENT_COMPANY.toLowerCase();
   const complete = Boolean(first && last && (company || independent));
   return {

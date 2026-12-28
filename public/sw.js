@@ -1,7 +1,7 @@
 /* TravelXM Agents Hub service worker.
    Keeps the app installable and shows a branded offline page when the network
    drops. Learning data always comes from the network so progress is never stale. */
-const CACHE = "xm-hub-v1";
+const CACHE = "xm-hub-v2";
 const OFFLINE = "/offline";
 const PRECACHE = [OFFLINE, "/brand/travelxm-logo.png", "/icons/icon-192.png"];
 
@@ -37,8 +37,11 @@ self.addEventListener("fetch", (event) => {
         (hit) =>
           hit ||
           fetch(req).then((res) => {
-            const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(req, copy));
+            // Cache first keeps an answer for good, so never an error page.
+            if (res.ok) {
+              const copy = res.clone();
+              caches.open(CACHE).then((c) => c.put(req, copy));
+            }
             return res;
           }),
       ),

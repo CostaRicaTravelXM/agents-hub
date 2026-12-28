@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 /** The round arrow at the end of a card, next to words that say what tapping does. */
 export function CardAction({ label }: { label: string }) {
   return (
-    <span className="mt-auto flex items-center justify-between gap-3 pt-4 font-ui text-[16px] font-semibold text-ink">
+    <span data-tour="card-action" className="mt-auto flex items-center justify-between gap-3 pt-4 font-ui text-[16px] font-semibold text-ink">
       {label}
       <span
         aria-hidden
@@ -62,7 +62,7 @@ export function MediaCard({
   const ratioClass = ratio === "16/9" ? "aspect-video" : ratio === "3/4" ? "aspect-[3/4]" : "aspect-[16/10]";
   const cover = <Cover imageKey={imageKey} alt={imageAlt} label={imageLabel} zoomOnHover priority={priority} sizes={sizes} />;
   return (
-    <Link href={href} className="group flex h-full flex-col rounded-lg transition-[scale] duration-120 ease-standard active:scale-[.98]">
+    <Link href={href} data-tour="card" className="group flex h-full flex-col rounded-lg transition-[scale] duration-120 ease-standard active:scale-[.98]">
       <div className={cn("relative w-full overflow-hidden rounded-lg bg-sunken", ratioClass)}>
         {viewTransitionName ? <ViewTransition name={viewTransitionName} share="xm-cover">{cover}</ViewTransition> : cover}
         {badges ? <div className="absolute top-3 left-3 flex flex-wrap gap-2">{badges}</div> : null}

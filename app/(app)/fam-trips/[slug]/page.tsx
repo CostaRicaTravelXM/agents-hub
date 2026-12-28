@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { ArrowRight, Download, FileText, Mail } from "lucide-react";
 import { requireViewer } from "@/lib/auth";
 import { FAM_SEGMENT_LABEL, famTripTiming } from "@/lib/hub/fam";
-import { getFamTrip, getFamTripAccess } from "@/lib/hub/queries";
+import { getFamTrip, getFamTripAccess, getFamTripForPage } from "@/lib/hub/queries";
+import { PreviewBanner } from "@/components/hub/preview-banner";
 import { renderRichText } from "@/lib/rich-text";
 import { DetailHero } from "@/components/hub/detail-hero";
 import { DetailLayout, DetailSection } from "@/components/hub/detail-layout";
@@ -12,6 +13,7 @@ import { StickyCta } from "@/components/hub/sticky-cta";
 import { Button } from "@/components/ui/button";
 import { Tag } from "@/components/ui/surface";
 import { formatBytes } from "@/lib/utils";
+import { famApplicationsOpen, famApplyFacts } from "@/lib/hub/selling";
 
 export async function generateMetadata({ params }: PageProps<"/fam-trips/[slug]">): Promise<Metadata> {
   const { slug } = await params;
@@ -25,12 +27,20 @@ function listNames(names: string[]) {
   return `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-export default async function FamTripPage({ params }: PageProps<"/fam-trips/[slug]">) {
+export default async function FamTripPage({ params, searchParams }: PageProps<"/fam-trips/[slug]">) {
   await requireViewer();
   const { slug } = await params;
-  const trip = await getFamTrip(slug);
-  if (!trip) notFound();
+  // Staff open a draft trip from Admin with ?preview=1. Advisors get not-found.
+  const preview = (await searchParams).preview === "1";
+  const found = await getFamTripForPage(slug, preview);
+  if (!found) notFound();
+  const trip = found.item;
+  const previewing = !found.live;
+  const q = previewing ? "?preview=1" : "";
   const access = await getFamTripAccess(trip.id);
+  // After the last day to apply (Costa Rica time) the trip stays on show, without its form.
+  const closed = access.canApply && !famApplicationsOpen(trip);
+  const facts = famApplyFacts(trip);
 
   const meta = [access.groupOnly ? "Group trip" : null, famTripTiming(trip), `${trip.nights} nights`].filter(Boolean).join(" · ");
   const body = renderRichText(trip.body);
@@ -38,10 +48,16 @@ export default async function FamTripPage({ params }: PageProps<"/fam-trips/[slu
   const mailSubject = access.canApply ? `Costa Rica FAM interest: ${trip.title}` : `A FAM trip like “${trip.title}” for my agency`;
   const mailto = `mailto:sales@travelxm.com?subject=${encodeURIComponent(mailSubject)}`;
 
-  const cta = access.canApply ? (
+  const cta = closed ? (
+    <Button asChild size="lg" variant="secondary" block>
+      <a href={`mailto:sales@travelxm.com?subject=${encodeURIComponent(`Costa Rica FAM trip: ${trip.title}`)}`}>
+        <Mail aria-hidden /> Ask about the next trip
+      </a>
+    </Button>
+  ) : access.canApply ? (
     <Button asChild size="lg" block>
       {trip.cta_url ? (
-        <Link href={`/fam-trips/${trip.slug}/interest`}>
+        <Link href={`/fam-trips/${trip.slug}/interest${q}`}>
           {trip.cta_label} <ArrowRight aria-hidden />
         </Link>
       ) : (
@@ -80,6 +96,7 @@ export default async function FamTripPage({ params }: PageProps<"/fam-trips/[slu
 
   return (
     <article>
+      {previewing ? <PreviewBanner gone={trip.status !== "draft"} editHref={`/admin/fam-trips/${trip.id}`} /> : null}
       <DetailHero
         back={{ href: "/fam-trips", label: "FAM Trips" }}
         imageKey={trip.image_key}
@@ -92,7 +109,13 @@ export default async function FamTripPage({ params }: PageProps<"/fam-trips/[slu
       <DetailLayout
         aside={
           <div className="hidden rounded-lg bg-card p-6 shadow-raised lg:block">
-            {access.canApply ? (
+            {closed ? (
+              <>
+                <h2 className="font-ui text-[20px] font-semibold text-ink">Applications closed</h2>
+                <p className="mt-2 text-[16px] text-muted">The last day to apply for this trip has passed. Ask us and we will tell you about the next one.</p>
+                <div className="mt-5">{cta}</div>
+              </>
+            ) : access.canApply ? (
               <>
                 <h2 className="font-ui text-[20px] font-semibold text-ink">Interested in this trip?</h2>
                 <p className="mt-2 text-[16px] text-muted">
@@ -118,6 +141,23 @@ export default async function FamTripPage({ params }: PageProps<"/fam-trips/[slu
           <p className="mb-8 rounded-lg bg-card p-5 text-[16px] text-ink shadow-card lg:hidden">
             <span className="font-semibold">Reserved for a group.</span> This trip is for {reservedFor}.
           </p>
+        ) : null}
+        {closed ? (
+          <p data-fam-closed className="mb-8 rounded-lg bg-card p-5 text-[16px] text-ink shadow-card lg:hidden">
+            <span className="font-semibold">Applications closed.</span> The last day to apply for this trip has passed.
+          </p>
+        ) : null}
+        {facts.length ? (
+          <DetailSection title="Good to know">
+            <dl data-fam-facts className="grid gap-x-5 gap-y-4 rounded-lg bg-card p-5 shadow-card sm:grid-cols-[130px_minmax(0,1fr)] sm:items-baseline md:p-6">
+              {facts.map(([label, value]) => (
+                <div key={label} className="min-w-0 sm:contents">
+                  <dt className="text-[15px] text-muted">{label}</dt>
+                  <dd className="mt-0.5 text-[16px] leading-[1.5] break-words text-ink sm:mt-0">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </DetailSection>
         ) : null}
         <DetailSection title="About this trip">
           <p className="xm-body-sm md:text-[18px]">{trip.summary}</p>

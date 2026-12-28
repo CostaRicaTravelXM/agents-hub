@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { requireAdmin } from "@/lib/auth";
 import { env } from "@/lib/env";
 import { AdminHeader } from "@/components/admin/ui";
+import { Tour } from "@/components/shell/tour";
 import { EmailImages } from "@/components/admin/tools/email-images";
 
 export const metadata: Metadata = { title: "Email Images" };
@@ -22,6 +23,7 @@ export default async function EmailImagesPage() {
         </div>
       )}
       <EmailImages />
+      <Tour name="admin.email-images" />
     </>
   );
 }

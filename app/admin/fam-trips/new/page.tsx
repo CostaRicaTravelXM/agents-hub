@@ -12,7 +12,7 @@ export default async function NewFamTripsPage() {
   const { data: groups } = await supabase.from("groups").select("id, name, group_members(count)").order("name");
   return (
     <>
-      <AdminHeader back={{ href: "/admin/fam-trips", label: "FAM Trips" }} title="New FAM trip" description="It starts as a draft so you can add the photo and details first." />
+      <AdminHeader back={{ href: "/admin/fam-trips", label: "FAM Trips" }} title="New FAM trip" description="It starts as a draft: advisors see it when you publish it." />
       <div className="rounded-lg bg-card p-5 shadow-card md:p-8">
         <FamTripForm groups={(groups ?? []).map((g) => ({ id: g.id, name: g.name, members: g.group_members[0]?.count ?? 0 }))} />
       </div>

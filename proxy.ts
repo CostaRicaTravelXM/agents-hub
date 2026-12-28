@@ -1,5 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createServerClient } from "@supabase/ssr";
+import { safeNext } from "@/lib/utils";
 
 /** Paths that need a signed-in user. Role checks happen in the layouts. */
 const PROTECTED = [
@@ -26,6 +27,9 @@ const PROTECTED = [
 const AUTH_PAGES = ["/login", "/register", "/forgot-password"];
 
 export async function proxy(request: NextRequest) {
+  // For layouts, which cannot see the address: where to return after /welcome.
+  // Always set here, so a value sent by a browser is never read.
+  request.headers.set("x-hub-requested-path", request.nextUrl.pathname + request.nextUrl.search);
   let response = NextResponse.next({ request });
 
   const supabase = createServerClient(
@@ -60,12 +64,17 @@ export async function proxy(request: NextRequest) {
     return redirectWithCookies(url, response);
   }
 
+  // The pages behind the button of a quote email: never indexed, never cached,
+  // and no address is passed on to a site the visitor opens from them.
+  if (pathname === "/quote-link" || pathname.startsWith("/quote-link/") || pathname.startsWith("/q/")) {
+    response.headers.set("Referrer-Policy", "no-referrer");
+    response.headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
+    response.headers.set("Cache-Control", "no-store");
+  }
+
   if (signedIn && AUTH_PAGES.includes(pathname)) {
-    const url = request.nextUrl.clone();
-    const next = request.nextUrl.searchParams.get("next");
-    url.pathname = next && next.startsWith("/") && !next.startsWith("//") ? next : "/dashboard";
-    url.search = "";
-    return redirectWithCookies(url, response);
+    // `next` may carry a filter ("/courses?category=x"): it is an address, not only a path.
+    return redirectWithCookies(new URL(safeNext(request.nextUrl.searchParams.get("next")), request.nextUrl), response);
   }
 
   return response;

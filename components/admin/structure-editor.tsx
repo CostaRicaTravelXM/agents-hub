@@ -5,15 +5,18 @@ import Link from "next/link";
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { ChevronDown, GripVertical, Lock, Pencil, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, GripVertical, Lock, Pencil, Plus } from "lucide-react";
 import { createLesson, createModule, deleteModule, reorder, updateModule } from "@/app/actions/admin";
 import { LESSON_ICON } from "@/components/learning/syllabus";
 import { LESSON_TYPE_LABEL, type LessonType } from "@/lib/course";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, NativeSelect, Textarea } from "@/components/ui/form";
-import { Confirm } from "@/components/ui/overlay";
+import { MoreMenu } from "@/components/admin/editor";
+import { useCan } from "@/components/admin/permissions";
+import { MenuItem } from "@/components/ui/overlay";
 import { Badge } from "@/components/ui/surface";
 import { notify } from "@/components/ui/toast";
+import { keepPage } from "@/lib/keep-page";
 import { cn, formatDuration } from "@/lib/utils";
 
 export type EditorLesson = { id: string; title: string; type: LessonType; is_required: boolean; duration_seconds: number | null; ready: boolean };
@@ -26,15 +29,19 @@ function useDnd() {
   );
 }
 
+/** Whoever may add or edit the parts of a course may order them; for anyone else there is nothing to drag. */
+const useCanReorder = () => useCan(["create", "update"]);
+
 function Handle(props: React.HTMLAttributes<HTMLButtonElement>) {
+  if (!useCanReorder()) return null;
   return (
     <button
       type="button"
       aria-label="Drag to reorder"
-      className="grid size-8 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-sunken active:cursor-grabbing"
+      className="grid size-11 shrink-0 cursor-grab touch-none place-items-center rounded-md text-muted hover:bg-sunken active:cursor-grabbing"
       {...props}
     >
-      <GripVertical aria-hidden className="size-4 stroke-[2]" />
+      <GripVertical aria-hidden className="size-5 stroke-[1.75]" />
     </button>
   );
 }
@@ -57,6 +64,7 @@ export function StructureEditor({ courseId, initial }: { courseId: string; initi
   const [open, setOpen] = useState<string | null>(initial[0]?.id ?? null);
   const [newModule, setNewModule] = useState("");
   const [pending, start] = useTransition();
+  const canReorder = useCanReorder();
   const sensors = useDnd();
   const dndId = useId();
 
@@ -71,8 +79,10 @@ export function StructureEditor({ courseId, initial }: { courseId: string; initi
     const next = arrayMove(modules, from, to);
     setModules(next);
     start(async () => {
-      const r = await reorder("modules", next.map((m) => m.id));
-      if (!r.ok) notify.error("Order not saved", { description: r.error });
+      const r = await keepPage(reorder)("modules", next.map((m) => m.id));
+      if (r.ok) return;
+      setModules(modules);
+      notify.error("Order not saved. The list is back as it was.", { description: r.error });
     });
   };
 
@@ -84,16 +94,16 @@ export function StructureEditor({ courseId, initial }: { courseId: string; initi
     const lessons = arrayMove(mod.lessons, from, to);
     setModules((ms) => ms.map((m) => (m.id === moduleId ? { ...m, lessons } : m)));
     start(async () => {
-      const r = await reorder("lessons", lessons.map((l) => l.id));
-      if (!r.ok) notify.error("Order not saved", { description: r.error });
+      const r = await keepPage(reorder)("lessons", lessons.map((l) => l.id));
+      if (r.ok) return;
+      setModules((ms) => ms.map((m) => (m.id === moduleId ? { ...m, lessons: mod.lessons } : m)));
+      notify.error("Order not saved. The list is back as it was.", { description: r.error });
     });
   };
 
   return (
     <div className="space-y-4">
-      <p className="text-[14px] text-muted">
-        Drag the handles to reorder. Agents unlock a module only after finishing every module it requires.
-      </p>
+      {canReorder ? <p className="text-[15px] text-muted">Drag the dots to change the order.</p> : null}
       <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onModuleDrag}>
         <SortableContext items={modules.map((m) => m.id)} strategy={verticalListSortingStrategy}>
           {modules.map((m, i) => (
@@ -120,7 +130,7 @@ export function StructureEditor({ courseId, initial }: { courseId: string; initi
         onSubmit={(e) => {
           e.preventDefault();
           start(async () => {
-            const r = await createModule(courseId, newModule);
+            const r = await keepPage(createModule)(courseId, newModule);
             if (!r.ok) return void notify.error("Module not added", { description: r.error });
             setNewModule("");
             setOpen(r.data!.id);
@@ -177,8 +187,8 @@ function ModuleCard({
         <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-3 text-left">
           <span className="grid size-9 shrink-0 place-items-center rounded-pill bg-ink font-display font-bold text-[16px] text-cloudy">{index + 1}</span>
           <span className="min-w-0">
-            <span className="block truncate font-ui text-[16px] font-semibold text-ink">{m.title}</span>
-            <span className="flex flex-wrap items-center gap-x-2 text-[13px] text-muted">
+            <span className="block font-ui text-[16px] font-semibold text-ink">{m.title}</span>
+            <span className="flex flex-wrap items-center gap-x-2 text-[15px] text-muted">
               {m.lessons.length} lessons
               {reqNames.length ? (
                 <span className="inline-flex items-center gap-1">
@@ -189,6 +199,19 @@ function ModuleCard({
           </span>
           <ChevronDown aria-hidden className={cn("ml-auto size-5 shrink-0 stroke-[1.75] text-muted transition-transform duration-200", open && "rotate-180")} />
         </button>
+        <MoreMenu
+          name={m.title}
+          remove={{ run: () => deleteModule(m.id), label: "Delete this module", title: `Delete “${m.title}”?`, body: "Its lessons, their files (videos, PDFs and pictures) and every advisor’s progress on them are deleted too. They cannot be recovered.", allowed: true }}
+        >
+          <MenuItem
+            onSelect={() => {
+              if (!open) onToggle();
+              setEditing(true);
+            }}
+          >
+            <Pencil aria-hidden /> Name and rules
+          </MenuItem>
+        </MoreMenu>
       </div>
 
       {open ? (
@@ -199,7 +222,7 @@ function ModuleCard({
               onSubmit={(e) => {
                 e.preventDefault();
                 start(async () => {
-                  const r = await updateModule(m.id, { title, description, requiredModuleIds: requires });
+                  const r = await keepPage(updateModule)(m.id, { title, description, requiredModuleIds: requires });
                   if (!r.ok) return void notify.error("Module not saved", { description: r.error });
                   notify.success("Module saved");
                   setEditing(false);
@@ -213,12 +236,12 @@ function ModuleCard({
                 <Textarea id={`md-${m.id}`} rows={2} value={description} onChange={(e) => setDescription(e.target.value)} />
               </Field>
               <fieldset>
-                <legend className="font-ui text-[14px] font-semibold text-ink">Required before this module</legend>
-                <p className="mb-3 text-[13px] text-muted">Agents must complete these modules to unlock this one.</p>
+                <legend className="font-ui text-[15px] font-semibold text-ink">What comes before this module</legend>
+                <p className="mb-3 text-[15px] text-muted">Advisors finish the ones you tick to open this one.</p>
                 {others.length ? (
                   <div className="grid gap-2 sm:grid-cols-2">
                     {others.map((o) => (
-                      <label key={o.id} className="flex items-center gap-3 rounded-md border border-line bg-card px-3 py-2.5 text-[14px]">
+                      <label key={o.id} className="flex items-center gap-3 rounded-md border border-line bg-card px-3 py-2.5 text-[15px]">
                         <Checkbox
                           checked={requires.includes(o.id)}
                           onCheckedChange={(c) => setRequires((r) => (c ? [...r, o.id] : r.filter((x) => x !== o.id)))}
@@ -228,7 +251,7 @@ function ModuleCard({
                     ))}
                   </div>
                 ) : (
-                  <p className="text-[13px] text-muted">Add another module first.</p>
+                  <p className="text-[15px] text-muted">Add another module first.</p>
                 )}
               </fieldset>
               <div className="flex flex-wrap items-center gap-2">
@@ -238,32 +261,11 @@ function ModuleCard({
                 <Button type="button" variant="ghost" onClick={() => setEditing(false)}>
                   Cancel
                 </Button>
-                <span className="flex-1" />
-                <Confirm
-                  trigger={
-                    <Button type="button" variant="danger" size="sm">
-                      <Trash2 aria-hidden /> Delete module
-                    </Button>
-                  }
-                  title={`Delete “${m.title}”?`}
-                  body="Its lessons and every agent's progress on them are deleted too. This cannot be undone."
-                  confirmLabel="Delete module"
-                  destructive
-                  onConfirm={async () => {
-                    const r = await deleteModule(m.id);
-                    if (!r.ok) notify.error("Not deleted", { description: r.error });
-                  }}
-                />
               </div>
             </form>
-          ) : (
-            <div className="flex items-start justify-between gap-4 px-4 pt-3 md:px-5">
-              <p className="text-[14px] text-muted">{m.description || "No description."}</p>
-              <Button variant="ghost" size="sm" onClick={() => setEditing(true)}>
-                <Pencil aria-hidden /> Edit module
-              </Button>
-            </div>
-          )}
+          ) : m.description ? (
+            <p className="px-4 pt-3 text-[15px] text-muted md:px-5">{m.description}</p>
+          ) : null}
 
           <div className="p-2 md:p-3">
             <DndContext id={lessonDndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={onLessonDrag}>
@@ -275,21 +277,18 @@ function ModuleCard({
                       {(handle) => (
                         <div className="flex items-center gap-2 rounded-md bg-card px-1 py-1.5 hover:bg-page">
                           <Handle {...handle} />
-                          <span className="grid size-9 shrink-0 place-items-center rounded-md bg-sunken text-body">
+                          <span className="hidden size-9 shrink-0 place-items-center rounded-md bg-sunken text-body sm:grid">
                             <Icon aria-hidden className="size-[18px] stroke-[1.75]" />
                           </span>
                           <Link href={`/admin/lessons/${l.id}`} className="min-w-0 flex-1">
                             <span className="block truncate font-ui text-[15px] font-semibold text-ink hover:text-link">{l.title}</span>
-                            <span className="block text-[13px] text-muted">
+                            <span className="block text-[15px] text-muted">
                               {LESSON_TYPE_LABEL[l.type]}
                               {l.duration_seconds ? ` · ${formatDuration(l.duration_seconds)}` : ""}
                             </span>
                           </Link>
                           {!l.ready ? <Badge tone="warning">Needs content</Badge> : null}
                           {!l.is_required ? <Badge tone="neutral">Optional</Badge> : null}
-                          <Button asChild variant="ghost" size="sm">
-                            <Link href={`/admin/lessons/${l.id}`}>Edit</Link>
-                          </Button>
                         </div>
                       )}
                     </SortableItem>
@@ -303,7 +302,7 @@ function ModuleCard({
               onSubmit={(e) => {
                 e.preventDefault();
                 start(async () => {
-                  const r = await createLesson(m.id, lessonType, lessonTitle);
+                  const r = await keepPage(createLesson)(m.id, lessonType, lessonTitle);
                   if (r && !r.ok) notify.error("Lesson not added", { description: r.error });
                 });
               }}

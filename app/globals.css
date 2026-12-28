@@ -24,16 +24,10 @@
   --color-primary: var(--accent-primary);
   --color-primary-hover: var(--accent-primary-hover);
   --color-primary-press: var(--accent-primary-press);
-  --color-secondary: var(--accent-secondary);
-  --color-tertiary: var(--accent-tertiary);
-  --color-highlight: var(--accent-highlight);
-  --color-playful: var(--accent-playful);
   --color-line: var(--border-subtle);
   --color-line-strong: var(--border-strong);
   --color-control: var(--border-control);
   --color-success: var(--feedback-success);
-  --color-info: var(--feedback-info);
-  --color-warning: var(--feedback-warning);
   --color-danger: var(--feedback-danger);
 
   --color-lime: var(--xm-lime-green);
@@ -55,16 +49,10 @@
 
   --text-*: initial;
   --text-micro: var(--fs-micro);
-  --text-caption: var(--fs-caption);
   --text-ui: 15px;
   --text-copy-sm: var(--fs-body-sm);
   --text-copy: var(--fs-body);
   --text-lead: var(--fs-lead);
-  --text-h4: var(--fs-subtitle-sm);
-  --text-h3: var(--fs-subtitle);
-  --text-h2: var(--fs-title-sm);
-  --text-h1: var(--fs-title);
-  --text-mega: var(--fs-display);
   --text-hero: var(--fs-hero);
 
   --radius-*: initial;
@@ -178,14 +166,6 @@
     letter-spacing: var(--tracking-title);
     color: var(--text-display);
   }
-  .xm-title-serif {
-    font-family: var(--font-title-serif);
-    font-weight: 700;
-    font-style: italic;
-    font-size: var(--fs-title);
-    line-height: var(--leading-snug);
-    color: var(--text-display);
-  }
   .xm-subtitle {
     font-family: var(--font-subtitle);
     font-weight: 500;
@@ -230,18 +210,6 @@
     font-size: var(--fs-body-sm);
     line-height: var(--leading-body);
     color: var(--text-body);
-  }
-  .xm-body-alt {
-    font-family: var(--font-body-alt);
-    font-size: var(--fs-body-sm);
-    line-height: var(--leading-body);
-    color: var(--text-body);
-  }
-  .xm-caption {
-    font-family: var(--font-body);
-    font-size: var(--fs-caption);
-    line-height: var(--leading-body);
-    color: var(--text-muted);
   }
   .xm-link {
     color: var(--text-link);
@@ -491,6 +459,44 @@
 }
 .xm-reveal {
   animation: xm-rise var(--duration-slow) var(--ease-standard) both;
+}
+
+/* Home: the slides of the top banner (components/hub/home-carousel.tsx). One slide is on
+   show; a change moves the old one out and the new one in, together, in 340ms. A finger
+   drags them through --xm-drag, with the transition off so the slide stays under it. */
+.xm-carousel {
+  touch-action: pan-y;
+}
+.xm-carousel__slide {
+  position: absolute;
+  inset: 0;
+  display: none;
+  transform: translateX(var(--xm-drag, 0px));
+  transition: transform var(--duration-slow) var(--ease-standard);
+}
+.xm-carousel__slide[data-state="active"] {
+  display: block;
+}
+.xm-carousel__slide[data-state="leaving"] {
+  display: block;
+  transform: translateX(calc(var(--xm-dir, 1) * -100%));
+}
+.xm-carousel__slide[data-state="peek-next"] {
+  display: block;
+  transform: translateX(calc(100% + var(--xm-drag, 0px)));
+}
+.xm-carousel__slide[data-state="peek-prev"] {
+  display: block;
+  transform: translateX(calc(-100% + var(--xm-drag, 0px)));
+}
+.xm-carousel[data-dragging] .xm-carousel__slide {
+  transition: none;
+}
+/* Where a slide comes in from. Not for the first slide of a visit: that one is simply there. */
+@starting-style {
+  .xm-carousel[data-ready] .xm-carousel__slide[data-state="active"] {
+    transform: translateX(calc(var(--xm-dir, 1) * 100%));
+  }
 }
 
 /* Landing: the sample certificate settles onto the photo, once. */

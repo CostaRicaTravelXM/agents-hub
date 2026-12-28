@@ -1,78 +1,83 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { Copy, RefreshCw, Trash2, UserMinus } from "lucide-react";
+import { Copy, RefreshCw, UserMinus } from "lucide-react";
 import {
   addGroupMembers,
   createGroup,
-  deleteGroup,
   regenerateJoinCode,
   removeGroupMember,
   setGroupCourses,
   updateGroup,
 } from "@/app/actions/admin";
 import { Button } from "@/components/ui/button";
-import { Checkbox, Field, Input, Switch, Textarea } from "@/components/ui/form";
+import { Editor, MoreOptions } from "@/components/admin/editor";
+import { SwitchLine } from "@/components/admin/hub-form-bits";
+import { Checkbox, Field, Input, Textarea } from "@/components/ui/form";
 import { Confirm } from "@/components/ui/overlay";
+import { useCan } from "@/components/admin/permissions";
+import { Help } from "@/components/ui/help";
 import { notify } from "@/components/ui/toast";
 import { formatDate } from "@/lib/utils";
+import { keepPage } from "@/lib/keep-page";
 
-export function GroupForm({
-  group,
-  canEdit,
-}: {
-  group?: { id: string; name: string; description: string | null; join_enabled: boolean; join_code: string };
-  canEdit: boolean;
-}) {
+type Group = { id: string; name: string; description: string | null; join_enabled: boolean; join_code: string };
+
+/** `courses`: only on the group's own page. A new group gets them there, after it exists. */
+export function GroupForm({ group, courses }: { group?: Group; courses?: { all: { id: string; title: string; visibility: string }[]; selected: string[] } }) {
   const [name, setName] = useState(group?.name ?? "");
   const [description, setDescription] = useState(group?.description ?? "");
   const [joinEnabled, setJoinEnabled] = useState(group?.join_enabled ?? true);
-  const [code, setCode] = useState(group?.join_code ?? "");
-  const [pending, start] = useTransition();
+  // Only what was typed here: "New code", beside the invite link, changes it on its own.
+  const [code, setCode] = useState<string | null>(null);
+  // A typed code that is saved belongs to the group now, and is not sent again: "New code" may have replaced it since.
+  const [savedCode, setSavedCode] = useState<string | null>(null);
+  const [courseIds, setCourseIds] = useState(courses?.selected ?? []);
   return (
-    <form
-      className="space-y-5"
-      onSubmit={(e) => {
-        e.preventDefault();
-        start(async () => {
-          const payload = { name, description, join_enabled: joinEnabled, join_code: code || undefined };
-          const r = group ? await updateGroup(group.id, payload) : await createGroup(payload);
-          if (r && !r.ok) return void notify.error("Group not saved", { description: r.error });
-          if (group) notify.success("Group saved");
-        });
+    <Editor
+      values={{ group: { name, description, join_enabled: joinEnabled, join_code: code || undefined }, courseIds }}
+      save={async (v) => {
+        if (!group) return createGroup(v.group);
+        const r = await updateGroup(group.id, v.group.join_code === savedCode ? { ...v.group, join_code: undefined } : v.group);
+        if (!r.ok) return r;
+        setSavedCode(v.group.join_code ?? null);
+        return setGroupCourses(group.id, v.courseIds);
       }}
+      saveLabel={group ? "Save group" : "Create group"}
+      done={group ? "Group saved" : "Group created"}
+      idOf={(field) => ({ name: "g-name", description: "g-desc", join_code: "g-code" })[field] ?? field}
+      className="space-y-5"
     >
       <Field label="Group name" htmlFor="g-name">
-        <Input id="g-name" value={name} onChange={(e) => setName(e.target.value)} disabled={!canEdit} placeholder="e.g. Partner Agencies 2027" />
+        <Input id="g-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Partner Agencies 2027" maxLength={120} required />
       </Field>
-      <Field label="Description" htmlFor="g-desc" optional hint="Agents see this on the invite page.">
-        <Textarea id="g-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!canEdit} />
-      </Field>
-      <Field label="Invite code" htmlFor="g-code" optional={!group} hint={group ? "Changing it stops the old link from working." : "Leave empty to generate one."}>
-        <Input
-          id="g-code"
-          value={code}
-          onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-          className="font-ui font-semibold tracking-[0.12em]"
-          disabled={!canEdit}
-          maxLength={24}
-        />
-      </Field>
-      <label className="flex items-center justify-between gap-3 rounded-md border border-line p-4">
-        <span>
-          <span className="block font-ui text-[14px] font-semibold text-ink">Allow joining with the code</span>
-          <span className="block text-[13px] text-muted">Turn off to stop new members joining by link. Admins can still add people.</span>
-        </span>
-        <Switch checked={joinEnabled} onCheckedChange={setJoinEnabled} disabled={!canEdit} aria-label="Allow joining with the code" />
-      </label>
-      {canEdit ? (
-        <Button type="submit" loading={pending} disabled={name.trim().length < 2}>
-          {group ? "Save group" : "Create group"}
-        </Button>
-      ) : (
-        <p className="text-[14px] text-muted">Only admins can change groups.</p>
-      )}
-    </form>
+      {courses?.all.length ? (
+        <fieldset>
+          <legend className="flex items-center gap-1 font-ui text-[15px] font-semibold text-ink">
+            Courses for this group
+            <Help about="Courses for this group">A course set to “Everyone” is open to all advisors, in a group or not. To keep one for its groups, open the course and choose “Selected groups only” in Access.</Help>
+          </legend>
+          <div className="mt-2 grid gap-2">
+            {courses.all.map((c) => (
+              <label key={c.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md bg-page px-3 py-2 text-[15px]">
+                <Checkbox checked={courseIds.includes(c.id)} onCheckedChange={(v) => setCourseIds((x) => (v ? [...x, c.id] : x.filter((i) => i !== c.id)))} />
+                <span className="flex-1 text-ink">{c.title}</span>
+                {c.visibility === "groups" ? null : <span className="text-[15px] text-muted">Everyone</span>}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
+      <MoreOptions inside={{ Description: Boolean(description), "Joining by link": joinEnabled, "Invite code": Boolean(code) }}>
+        <Field label="Description" htmlFor="g-desc" optional hint="Advisors see it on the invite page.">
+          <Textarea id="g-desc" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={400} />
+        </Field>
+        <SwitchLine label="Allow joining with the code" hint="Off: nobody new joins by link. You can still add people." checked={joinEnabled} onChange={setJoinEnabled} />
+        <Field label="Invite code" htmlFor="g-code" optional={!group} hint={group ? "If you change it, the old link stops working." : "Empty: the Hub makes one."}>
+          <Input id="g-code" value={(code === savedCode ? null : code) ?? group?.join_code ?? ""} onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))} className="font-ui font-semibold tracking-[0.12em]" maxLength={24} />
+        </Field>
+      </MoreOptions>
+    </Editor>
   );
 }
 
@@ -89,13 +94,12 @@ export function InviteLink({
   canEdit: boolean;
   baseUrl: string;
 }) {
-  const [current, setCurrent] = useState(code);
   const [pending, start] = useTransition();
-  const link = `${baseUrl.replace(/\/$/, "")}/join/${current}`;
+  const link = `${baseUrl.replace(/\/$/, "")}/join/${code}`;
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2 rounded-md border-2 border-line bg-page p-2 pl-4">
-        <code className="min-w-0 flex-1 truncate font-ui text-[14px] font-semibold text-ink">{link}</code>
+        <code className="min-w-0 flex-1 truncate font-ui text-[15px] font-semibold text-ink">{link}</code>
         <Button
           type="button"
           size="sm"
@@ -108,9 +112,9 @@ export function InviteLink({
           <Copy aria-hidden /> Copy
         </Button>
       </div>
-      <div className="flex flex-wrap items-center gap-3 text-[14px] text-muted">
+      <div className="flex flex-wrap items-center gap-3 text-[15px] text-muted">
         <span>
-          Code <span className="font-ui font-semibold tracking-[0.12em] text-ink">{current}</span>
+          Code <span className="font-ui font-semibold tracking-[0.12em] text-ink">{code}</span>
           {enabled ? "" : " · joining is turned off"}
         </span>
         {canEdit ? (
@@ -121,9 +125,8 @@ export function InviteLink({
             loading={pending}
             onClick={() =>
               start(async () => {
-                const r = await regenerateJoinCode(groupId);
+                const r = await keepPage(regenerateJoinCode)(groupId);
                 if (!r.ok) return void notify.error("Code not changed", { description: r.error });
-                setCurrent(r.data!.code);
                 notify.success("New invite code", { description: "The previous link no longer works." });
               })
             }
@@ -145,12 +148,16 @@ export function AddMembers({ groupId }: { groupId: string }) {
       onSubmit={(e) => {
         e.preventDefault();
         start(async () => {
-          const r = await addGroupMembers(groupId, emails);
+          const r = await keepPage(addGroupMembers)(groupId, emails);
           if (!r.ok) return void notify.error("Members not added", { description: r.error });
-          const { added, missing } = r.data!;
-          notify.success(`${added} ${added === 1 ? "agent" : "agents"} added`, {
-            description: missing.length ? `No account yet for: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}. Send them the invite link.` : undefined,
-            duration: missing.length ? 9000 : undefined,
+          const { added, already, missing } = r.data!;
+          const notes = [
+            already ? `${already} ${already === 1 ? "was" : "were"} in the group already.` : "",
+            missing.length ? `No account yet for: ${missing.slice(0, 3).join(", ")}${missing.length > 3 ? "…" : ""}. Send them the invite link.` : "",
+          ].filter(Boolean);
+          (added ? notify.success : notify.info)(added ? `${added} ${added === 1 ? "agent" : "agents"} added` : "Nobody new was added", {
+            description: notes.join(" ") || undefined,
+            duration: notes.length ? 9000 : undefined,
           });
           setEmails("");
         });
@@ -167,83 +174,33 @@ export function AddMembers({ groupId }: { groupId: string }) {
 }
 
 export function MemberRow({ groupId, member }: { groupId: string; member: { id: string; name: string | null; email: string; company: string | null; joined: string; via: string } }) {
+  const canRemove = useCan(["create", "update"]);
   return (
     <li className="flex items-center gap-3 py-3">
       <div className="min-w-0 flex-1">
-        <p className="truncate font-ui text-[14px] font-semibold text-ink">{member.name ?? member.email}</p>
-        <p className="truncate text-[13px] text-muted">
+        <p className="truncate font-ui text-[15px] font-semibold text-ink">{member.name ?? member.email}</p>
+        <p className="truncate text-[15px] text-muted">
           {member.email}
           {member.company ? ` · ${member.company}` : ""} · joined {formatDate(member.joined)} {member.via === "code" ? "with the code" : "by an admin"}
         </p>
       </div>
-      <Confirm
-        trigger={
-          <button type="button" aria-label={`Remove ${member.name ?? member.email}`} className="grid size-9 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
-            <UserMinus aria-hidden className="size-4 stroke-[2]" />
-          </button>
-        }
-        title="Remove from group?"
-        body="They lose access to courses only available to this group. Their progress is kept if they rejoin."
-        confirmLabel="Remove"
-        destructive
-        onConfirm={async () => {
-          const r = await removeGroupMember(groupId, member.id);
-          if (!r.ok) notify.error("Not removed", { description: r.error });
-        }}
-      />
+      {canRemove ? (
+        <Confirm
+          trigger={
+            <button type="button" aria-label={`Remove ${member.name ?? member.email}`} className="grid size-11 shrink-0 place-items-center rounded-md text-muted hover:bg-sunken hover:text-danger">
+              <UserMinus aria-hidden className="size-5 stroke-[1.75]" />
+            </button>
+          }
+          title="Remove from group?"
+          body="They lose access to courses only available to this group. Their progress is kept if they rejoin."
+          confirmLabel="Remove"
+          destructive
+          onConfirm={async () => {
+            const r = await keepPage(removeGroupMember)(groupId, member.id);
+            if (!r.ok) notify.error("Not removed", { description: r.error });
+          }}
+        />
+      ) : null}
     </li>
-  );
-}
-
-export function GroupCourses({ groupId, courses, selected }: { groupId: string; courses: { id: string; title: string; visibility: string }[]; selected: string[] }) {
-  const [ids, setIds] = useState(selected);
-  const [pending, start] = useTransition();
-  return (
-    <div className="space-y-4">
-      <div className="grid gap-2">
-        {courses.map((c) => (
-          <label key={c.id} className="flex items-center gap-3 rounded-md bg-page px-3 py-2.5 text-[14px]">
-            <Checkbox checked={ids.includes(c.id)} onCheckedChange={(v) => setIds((x) => (v ? [...x, c.id] : x.filter((i) => i !== c.id)))} />
-            <span className="flex-1 text-ink">{c.title}</span>
-            <span className="text-[13px] text-muted">{c.visibility === "groups" ? "Groups only" : "Also public"}</span>
-          </label>
-        ))}
-      </div>
-      <p className="text-[13px] text-muted">A course set to “Everyone” is visible to all agents regardless of groups. Set it to “Selected groups only” in the course’s Access tab to restrict it.</p>
-      <Button
-        type="button"
-        variant="secondary"
-        loading={pending}
-        onClick={() =>
-          start(async () => {
-            const r = await setGroupCourses(groupId, ids);
-            if (!r.ok) return void notify.error("Courses not saved", { description: r.error });
-            notify.success("Group courses saved");
-          })
-        }
-      >
-        Save courses
-      </Button>
-    </div>
-  );
-}
-
-export function DeleteGroup({ groupId, name }: { groupId: string; name: string }) {
-  return (
-    <Confirm
-      trigger={
-        <Button variant="danger" size="sm">
-          <Trash2 aria-hidden /> Delete group
-        </Button>
-      }
-      title={`Delete “${name}”?`}
-      body="Members lose access to its courses. Their progress and certificates are kept."
-      confirmLabel="Delete group"
-      destructive
-      onConfirm={async () => {
-        const r = await deleteGroup(groupId);
-        if (r && !r.ok) notify.error("Not deleted", { description: r.error });
-      }}
-    />
   );
 }

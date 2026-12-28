@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { adminClient } from "./admin-client";
-import { PASSWORD, register, signIn, uniqueEmail } from "./helpers";
+import { PASSWORD, firstMasterclass, liveFamTripCount, register, signIn, uniqueEmail } from "./helpers";
 
 /** Next reads the key from here; the tests run outside Next. */
 const hasDriveKey = /^GOOGLE_DRIVE_API_KEY=.+/m.test(readFileSync(".env.local", "utf8"));
@@ -24,7 +24,8 @@ test("FAM trips: list, detail, and the pre-filled interest form", async ({ page 
   await page.goto("/fam-trips");
   await expect(page.getByRole("heading", { name: "FAM Trips" })).toBeVisible();
   const cards = page.getByRole("link", { name: /View trip/ });
-  await expect(cards).toHaveCount(13);
+  // As many as the database has for advisors (13 in a fresh seed), not a fixed number.
+  await expect(cards).toHaveCount(await liveFamTripCount());
   await page.getByRole("link", { name: /Wellness & Transformation/ }).first().click();
   await expect(page.getByRole("heading", { name: /Wellness & Transformation/ })).toBeVisible();
   await expect(page.getByRole("link", { name: "FAM Trips" }).first()).toBeVisible();
@@ -68,21 +69,21 @@ test("empty modules explain themselves", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Books" })).toBeVisible();
 });
 
-test("registration asks for the agency, and the independent box clears it", async ({ page }) => {
+test("registration asks how the advisor books, and for their own business name", async ({ page }) => {
   const email = uniqueEmail("hub");
   await page.goto("/register");
   await page.getByLabel("First name").fill("Indie");
   await page.getByLabel("Last name").fill("Agent");
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill("Academy2026!");
-  const agency = page.getByLabel("Agency or company");
-  await agency.fill("Sunset Travel");
-  await page.getByRole("checkbox", { name: /solo or independent/ }).click();
-  await expect(agency).toBeDisabled();
-  await expect(agency).toHaveValue("");
-  await page.getByRole("checkbox", { name: /solo or independent/ }).click();
-  await expect(agency).toBeEnabled();
-  await agency.fill("Sunset Travel");
+  // The host agency box appears only with "Yes"; the business name is always there and optional.
+  const host = page.getByRole("group", { name: "Do you book through a host agency?" });
+  await expect(page.getByLabel("Your host agency’s name")).toHaveCount(0);
+  await host.getByText("Yes", { exact: true }).click();
+  await expect(page.getByLabel("Your host agency’s name")).toBeVisible();
+  await host.getByText("No", { exact: true }).click();
+  await expect(page.getByLabel("Your host agency’s name")).toHaveCount(0);
+  await page.getByLabel("Your business name").fill("Sunset Travel");
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page.getByText("Check your inbox")).toBeVisible();
 });
@@ -92,7 +93,7 @@ test("a new account lands on Home with its agency saved", async ({ page }) => {
   await register(page, { name: "Pat Agency", email });
   await expect(page).toHaveURL(/\/dashboard/);
   await page.goto("/profile");
-  await expect(page.getByLabel("Agency or company")).toBeVisible();
+  await expect(page.getByLabel("Your business name")).toBeVisible();
 });
 
 test("anonymous visitors are sent to sign in", async ({ page }) => {
@@ -111,20 +112,27 @@ test("admin can create and publish an offer agents then see", async ({ page }) =
   await page.getByLabel("Status").selectOption("published");
   await page.getByRole("button", { name: "Create offer" }).click();
   await expect(page).toHaveURL(/\/admin\/offers\/[0-9a-f-]{36}/);
-  await page.goto("/offers");
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
-  await page.getByRole("link", { name: new RegExp(title) }).first().click();
-  await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  try {
+    await page.goto("/offers");
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+    await page.getByRole("link", { name: new RegExp(title) }).first().click();
+    await expect(page.getByRole("heading", { name: title })).toBeVisible();
+  } finally {
+    // Leave no test offer behind on the advisors' list.
+    await adminClient().from("hub_offers").delete().eq("title", title);
+  }
 });
 
 test("masterclasses live in Learning: old links land on the course list", async ({ page }) => {
   await signIn(page, "agent@travelxm.test");
+  // Whatever catalog is loaded: the first masterclass in the database.
+  const course = await firstMasterclass();
   await page.goto("/masterclasses");
   await expect(page).toHaveURL(/\/courses\?category=masterclasses/);
-  await expect(page.getByRole("link", { name: /Selling Costa Rica with confidence/ }).first()).toBeVisible();
-  await page.goto("/masterclasses/selling-costa-rica-with-confidence");
-  await expect(page).toHaveURL(/\/courses\/selling-costa-rica-with-confidence/);
-  await expect(page.getByRole("heading", { level: 1 })).toContainText(/Selling Costa Rica/i);
+  await expect(page.getByRole("link", { name: course.title }).first()).toBeVisible();
+  await page.goto(`/masterclasses/${course.slug}`);
+  await expect(page).toHaveURL(new RegExp(`/courses/${course.slug}$`));
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(course.title);
 });
 
 test("the Learning tabs stay on the lists and do not cover a course", async ({ page }) => {
@@ -134,8 +142,9 @@ test("the Learning tabs stay on the lists and do not cover a course", async ({ p
     await page.goto(path);
     await expect(tabs).toBeVisible();
   }
-  await page.goto("/courses/selling-costa-rica-with-confidence");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  const course = await firstMasterclass();
+  await page.goto(`/courses/${course.slug}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(course.title);
   await expect(tabs).toHaveCount(0);
 });
 
@@ -165,7 +174,7 @@ test("an agent who gave their agency in the Portal verification goes straight in
     await page.goto("/dashboard");
     await expect(page).toHaveURL(/\/dashboard/);
     await page.goto("/profile");
-    await expect(page.getByLabel("Agency or company")).toHaveValue("Fora Travel");
+    await expect(page.getByLabel("Your business name")).toHaveValue("Fora Travel");
   } finally {
     await db.auth.admin.deleteUser(data.user!.id);
   }

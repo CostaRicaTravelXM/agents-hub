@@ -1,22 +1,32 @@
 "use client";
 
-import { useState, useTransition } from "react";
-import Image from "next/image";
-import { Trash2 } from "lucide-react";
-import { deleteLesson, updateLesson } from "@/app/actions/admin";
-import { Button } from "@/components/ui/button";
-import { Field, Input, Switch, Textarea } from "@/components/ui/form";
-import { Confirm } from "@/components/ui/overlay";
-import { notify } from "@/components/ui/toast";
-import { Uploader } from "@/components/admin/uploader";
+import { useState } from "react";
+import { saveQuiz, updateLesson } from "@/app/actions/admin";
+import { Editor, MoreOptions } from "@/components/admin/editor";
+import { PhotoField, SwitchLine } from "@/components/admin/hub-form-bits";
+import { QuizQuestions, blankQuestion, isUntouched, type EditorQuestion } from "@/components/admin/quiz-editor";
 import { RichTextEditor } from "@/components/admin/rich-text-editor";
-import { mediaUrl } from "@/lib/media";
+import { Uploader } from "@/components/admin/uploader";
+import { Field, Input, Textarea } from "@/components/ui/form";
+import { keepPage } from "@/lib/keep-page";
 import { formatClock } from "@/lib/utils";
 import type { Tables } from "@/lib/database.types";
 
 type Lesson = Tables<"lessons">;
+export type LessonQuiz = { passing_score: number; max_attempts: number | null; shuffle_questions: boolean; questions: EditorQuestion[] };
 
-export function LessonEditor({ lesson, courseId }: { lesson: Lesson; courseId: string }) {
+/** The ids of the fields on this screen, for the names the server answers with. */
+const FIELD: Record<string, string> = {
+  title: "l-title",
+  summary: "l-summary",
+  external_url: "l-url",
+  duration_seconds: "l-min",
+  required_completion_pct: "l-pct",
+  passing_score: "q-pass",
+  max_attempts: "q-att",
+};
+
+export function LessonEditor({ lesson, quiz, courseId }: { lesson: Lesson; quiz: LessonQuiz | null; courseId: string }) {
   const [title, setTitle] = useState(lesson.title);
   const [summary, setSummary] = useState(lesson.summary ?? "");
   const [duration, setDuration] = useState(lesson.duration_seconds ? String(Math.round(lesson.duration_seconds / 60)) : "");
@@ -30,159 +40,151 @@ export function LessonEditor({ lesson, courseId }: { lesson: Lesson; courseId: s
   const [body, setBody] = useState<unknown>(lesson.body);
   const [requiredPct, setRequiredPct] = useState(String(lesson.required_completion_pct));
   const [isRequired, setIsRequired] = useState(lesson.is_required);
-  const [pending, start] = useTransition();
+  const [passing, setPassing] = useState(String(quiz?.passing_score ?? 80));
+  const [attempts, setAttempts] = useState(quiz?.max_attempts ? String(quiz.max_attempts) : "");
+  const [shuffle, setShuffle] = useState(quiz?.shuffle_questions ?? false);
+  const [questions, setQuestions] = useState<EditorQuestion[]>(quiz?.questions.length ? quiz.questions : [blankQuestion()]);
 
   const t = lesson.type;
-  const posterUrl = mediaUrl(poster);
-
-  const save = () =>
-    start(async () => {
-      const r = await updateLesson(lesson.id, {
-        title,
-        summary,
-        duration_seconds: t === "video" ? durationSeconds : duration ? Number(duration) * 60 : null,
-        video_key: t === "video" ? (video?.key ?? null) : null,
-        poster_key: t === "video" ? poster : null,
-        file_key: t === "pdf" || t === "document" ? (file?.key ?? null) : null,
-        file_name: t === "pdf" || t === "document" ? (file?.name ?? null) : null,
-        file_size: t === "pdf" || t === "document" ? (file?.size ?? null) : null,
-        file_mime: t === "pdf" || t === "document" ? (file?.type ?? null) : null,
-        external_url: t === "link" || t === "video" ? url : null,
-        body: t === "reading" ? body : null,
-        required_completion_pct: Number(requiredPct) || 90,
-        is_required: isRequired,
-      });
-      if (!r.ok) return void notify.error("Lesson not saved", { description: r.error });
-      notify.success("Lesson saved");
-    });
+  const isFile = t === "pdf" || t === "document";
 
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault();
-        save();
+    <Editor
+      values={{
+        lesson: {
+          title,
+          summary,
+          duration_seconds: t === "video" ? durationSeconds : duration ? Number(duration) * 60 : null,
+          video_key: t === "video" ? (video?.key ?? null) : null,
+          poster_key: t === "video" ? poster : null,
+          file_key: isFile ? (file?.key ?? null) : null,
+          file_name: isFile ? (file?.name ?? null) : null,
+          file_size: isFile ? (file?.size ?? null) : null,
+          file_mime: isFile ? (file?.type ?? null) : null,
+          external_url: t === "link" || t === "video" ? url : null,
+          body: t === "reading" ? body : null,
+          required_completion_pct: Number(requiredPct) || 90,
+          is_required: isRequired,
+        },
+        quiz: quiz
+          ? {
+              passing_score: Number(passing),
+              max_attempts: attempts ? Number(attempts) : null,
+              shuffle_questions: shuffle,
+              // The empty first question a new quiz opens with is not an answer yet.
+              questions: questions.every(isUntouched) ? [] : questions.map((q) => ({ ...q, options: q.options.filter((o) => o.text.trim()) })),
+            }
+          : null,
       }}
-      className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
-      noValidate
+      openedAt={lesson.updated_at}
+      save={async (v, openedAt) => {
+        const r = await updateLesson(lesson.id, v.lesson, openedAt);
+        // Also when the questions are refused, or do not arrive: the lesson itself is saved, and the next try starts from there.
+        return r.ok && v.quiz ? { ...(await keepPage(saveQuiz)(lesson.id, v.quiz)), updatedAt: r.updatedAt } : r;
+      }}
+      saveLabel="Save lesson"
+      done="Lesson saved"
+      idOf={(name) => (name.startsWith("questions.") ? `qp-${name.split(".")[1]}` : (FIELD[name] ?? name))}
+      className="max-w-4xl space-y-6 rounded-lg bg-card p-5 shadow-card md:p-8"
     >
-      <div className="space-y-6">
-        <div className="space-y-5 rounded-lg bg-card p-5 shadow-card md:p-6">
-          <Field label="Lesson title" htmlFor="l-title">
-            <Input id="l-title" value={title} onChange={(e) => setTitle(e.target.value)} />
+      <Field label="Lesson title" htmlFor="l-title">
+        <Input id="l-title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={160} required />
+      </Field>
+
+      {t === "video" ? (
+        <>
+          <Uploader
+            kind="video"
+            scope={courseId.slice(0, 8)}
+            label="Video file"
+            hint="MP4, up to 5 GB."
+            current={video ? { name: video.name, size: video.size } : null}
+            onUploaded={(u) => {
+              setVideo({ key: u.key, name: u.name, size: u.size });
+              if (u.durationSeconds) setDurationSeconds(u.durationSeconds);
+            }}
+            onClear={() => setVideo(null)}
+          />
+          <Field
+            label="Or a link to the video"
+            htmlFor="l-url"
+            optional
+            hint={durationSeconds ? `Length: ${formatClock(durationSeconds)}` : undefined}
+            help={
+              <ul className="list-disc space-y-1.5 pl-5">
+                <li>Paste a Google Drive or Wistia link instead of uploading.</li>
+                <li>A Drive file must be shared as “Anyone with the link”.</li>
+                <li>With both, advisors see the uploaded video.</li>
+              </ul>
+            }
+          >
+            <Input id="l-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" />
           </Field>
-          <Field label="Summary" htmlFor="l-summary" optional hint="One or two sentences shown under the title and in the syllabus.">
-            <Textarea id="l-summary" rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={400} />
-          </Field>
-        </div>
+        </>
+      ) : null}
 
-        {t === "video" ? (
-          <div className="space-y-5 rounded-lg bg-card p-5 shadow-card md:p-6">
-            <Uploader
-              kind="video"
-              scope={courseId.slice(0, 8)}
-              label="Video file"
-              hint="MP4 (H.264 + AAC) up to 5 GB. 1080p is plenty; use a fast-start export."
-              current={video ? { name: video.name, size: video.size } : null}
-              onUploaded={(u) => {
-                setVideo({ key: u.key, name: u.name, size: u.size });
-                if (u.durationSeconds) setDurationSeconds(u.durationSeconds);
-              }}
-              onClear={() => setVideo(null)}
-            />
-            <Field
-              label="Or a link to the video"
-              htmlFor="l-video-url"
-              optional
-              hint="Paste a Google Drive or Wistia link instead of uploading. A Drive file must be shared as “Anyone with the link”. An uploaded video is used first when there are both."
-            >
-              <Input id="l-video-url" type="url" inputMode="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://drive.google.com/file/d/…/view" />
-            </Field>
-            <p className="text-[14px] text-muted">
-              Duration: <span className="font-semibold text-ink">{durationSeconds ? formatClock(durationSeconds) : "set automatically from the upload"}</span>
-            </p>
-            <div className="grid gap-5 md:grid-cols-[200px_minmax(0,1fr)]">
-              <div className="relative aspect-video overflow-hidden rounded-md bg-sunken">
-                {posterUrl ? <Image src={posterUrl} alt="Poster" fill sizes="200px" className="object-cover" /> : <div className="xm-photo-slot absolute inset-0"><span className="xm-photo-slot__label">Poster frame</span></div>}
-              </div>
-              <Uploader
-                kind="image"
-                scope="posters"
-                label="Poster image"
-                hint="Shown before the video plays. 16:9 JPG or WebP."
-                current={poster ? { name: poster.split("/").pop()! } : null}
-                onUploaded={(u) => setPoster(u.key)}
-                onClear={() => setPoster(null)}
-              />
-            </div>
-          </div>
-        ) : null}
-
-        {t === "pdf" || t === "document" ? (
-          <div className="rounded-lg bg-card p-5 shadow-card md:p-6">
-            <Uploader
-              kind="document"
-              scope={courseId.slice(0, 8)}
-              label={t === "pdf" ? "PDF file" : "Document"}
-              hint={t === "pdf" ? "Agents read it inside the lesson and can download it." : "Word, PowerPoint, Excel or PDF. Agents download it."}
-              current={file ? { name: file.name, size: file.size } : null}
-              onUploaded={(u) => setFile({ key: u.key, name: u.name, size: u.size, type: u.type })}
-              onClear={() => setFile(null)}
-            />
-          </div>
-        ) : null}
-
-        {t === "link" ? (
-          <div className="rounded-lg bg-card p-5 shadow-card md:p-6">
-            <Field label="External URL" htmlFor="l-url" hint="Opens in a new tab. The lesson completes when the agent confirms they read it.">
-              <Input id="l-url" type="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
-            </Field>
-          </div>
-        ) : null}
-
-        {t === "reading" ? <RichTextEditor value={body} onChange={setBody} label="Lesson content" /> : null}
-      </div>
-
-      <aside className="space-y-4 xl:sticky xl:top-8 xl:self-start">
-        <div className="space-y-5 rounded-lg bg-card p-5 shadow-card">
-          <p className="font-ui text-[16px] font-semibold text-ink">Completion rules</p>
-          <label className="flex items-center justify-between gap-3">
-            <span>
-              <span className="block font-ui text-[14px] font-semibold text-ink">Required lesson</span>
-              <span className="block text-[13px] text-muted">Counts toward course completion and module unlocks.</span>
-            </span>
-            <Switch checked={isRequired} onCheckedChange={setIsRequired} aria-label="Required lesson" />
-          </label>
-          {t === "video" ? (
-            <Field label="Watch required to complete (%)" htmlFor="l-pct" hint="Measured on seconds actually played, so skipping ahead does not count.">
-              <Input id="l-pct" type="number" min={1} max={100} value={requiredPct} onChange={(e) => setRequiredPct(e.target.value)} />
-            </Field>
-          ) : t !== "quiz" ? (
-            <Field label="Estimated minutes" htmlFor="l-min" optional>
-              <Input id="l-min" type="number" min={0} value={duration} onChange={(e) => setDuration(e.target.value)} />
-            </Field>
-          ) : (
-            <p className="text-[13px] text-muted">Quiz lessons complete when the agent reaches the passing score.</p>
-          )}
-          <Button type="submit" block loading={pending}>
-            Save lesson
-          </Button>
-        </div>
-        <Confirm
-          trigger={
-            <Button type="button" variant="danger" block>
-              <Trash2 aria-hidden /> Delete lesson
-            </Button>
-          }
-          title={`Delete “${lesson.title}”?`}
-          body="The lesson, its media and every agent's progress on it are deleted. This cannot be undone."
-          confirmLabel="Delete lesson"
-          destructive
-          onConfirm={async () => {
-            const r = await deleteLesson(lesson.id, courseId);
-            if (r && !r.ok) notify.error("Not deleted", { description: r.error });
-          }}
+      {isFile ? (
+        <Uploader
+          kind="document"
+          scope={courseId.slice(0, 8)}
+          label={t === "pdf" ? "PDF file" : "Document"}
+          hint={t === "pdf" ? "Advisors read it inside the lesson and can download it." : "Word, PowerPoint, Excel or PDF. Advisors download it."}
+          current={file ? { name: file.name, size: file.size } : null}
+          onUploaded={(u) => setFile({ key: u.key, name: u.name, size: u.size, type: u.type })}
+          onClear={() => setFile(null)}
         />
-      </aside>
-    </form>
+      ) : null}
+
+      {t === "link" ? (
+        <Field label="Link" htmlFor="l-url" hint="Opens in a new tab. The lesson is done when the advisor says they read it.">
+          <Input id="l-url" type="url" inputMode="url" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </Field>
+      ) : null}
+
+      {t === "reading" ? <RichTextEditor value={body} onChange={setBody} label="Lesson content" /> : null}
+
+      {quiz ? (
+        <>
+          <Field label="Passing score (%)" htmlFor="q-pass" hint="The lesson is done when the advisor reaches it." className="max-w-[320px]">
+            <Input id="q-pass" type="number" min={1} max={100} required value={passing} onChange={(e) => setPassing(e.target.value)} />
+          </Field>
+          <QuizQuestions questions={questions} onChange={setQuestions} />
+        </>
+      ) : null}
+
+      <MoreOptions
+        inside={{
+          Summary: Boolean(summary),
+          ...(t === "video" ? { "Picture before the video": Boolean(poster), "How much to watch": requiredPct !== "90" } : quiz ? { "Limit of attempts": Boolean(attempts), "Mixed order": shuffle } : { Minutes: Boolean(duration) }),
+          "Required lesson": isRequired,
+        }}
+      >
+        <Field label="Summary" htmlFor="l-summary" optional hint="One or two sentences under the title.">
+          <Textarea id="l-summary" rows={2} value={summary} onChange={(e) => setSummary(e.target.value)} maxLength={400} />
+        </Field>
+        {t === "video" ? (
+          <>
+            <div className="max-w-[340px]">
+              <PhotoField value={poster} onChange={setPoster} scope="posters" label="Picture before the video" hint="Wide JPG or WebP." slotLabel="Picture" ratio="16/9" />
+            </div>
+            <Field label="How much they must watch (%)" htmlFor="l-pct" hint="Only what was really played counts, not what was skipped.">
+              <Input id="l-pct" type="number" min={1} max={100} value={requiredPct} onChange={(e) => setRequiredPct(e.target.value)} className="max-w-[160px]" />
+            </Field>
+          </>
+        ) : quiz ? (
+          <>
+            <Field label="Attempts allowed" htmlFor="q-att" optional hint="Empty: as many as they want.">
+              <Input id="q-att" type="number" min={1} max={50} value={attempts} onChange={(e) => setAttempts(e.target.value)} className="max-w-[160px]" />
+            </Field>
+            <SwitchLine label="Shuffle questions" hint="Each advisor gets them in a different order." checked={shuffle} onChange={setShuffle} />
+          </>
+        ) : (
+          <Field label="Estimated minutes" htmlFor="l-min" optional>
+            <Input id="l-min" type="number" min={0} max={1440} value={duration} onChange={(e) => setDuration(e.target.value)} className="max-w-[160px]" />
+          </Field>
+        )}
+        <SwitchLine label="Required lesson" hint="It counts to finish the course and to open the next module." checked={isRequired} onChange={setIsRequired} />
+      </MoreOptions>
+    </Editor>
   );
 }
