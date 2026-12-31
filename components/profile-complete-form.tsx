@@ -8,10 +8,10 @@ import { Field, Input, NativeSelect, keepValues } from "@/components/ui/form";
 import { notify } from "@/components/ui/toast";
 import { HostAgencyInput } from "@/components/host-agency-input";
 import { keepPage } from "@/lib/keep-page";
+import { PICTURE_MAX_BYTES } from "@/lib/media";
 import { AGENCY_MODELS, CONSORTIA, HOST_AGENCY_TYPE, OTHER, PARTNER_TYPES, type AnswerKey, type ProfileAnswers } from "@/lib/hub/profile-requirements";
 
 const LOGO_TYPES = ["image/png", "image/jpeg", "image/webp"];
-const LOGO_MAX = 5 * 1024 * 1024;
 
 function YesNo({ name, label, value, onChange, error }: { name: string; label: string; value: string; onChange: (v: string) => void; error?: string }) {
   return (
@@ -91,14 +91,19 @@ export function ProfileCompleteForm({
   async function uploadLogo(file: File | undefined) {
     if (!file) return;
     if (!LOGO_TYPES.includes(file.type)) return void notify.error("Use a PNG, JPG or WebP image");
-    if (file.size > LOGO_MAX) return void notify.error("The logo must be under 5 MB");
+    if (file.size > PICTURE_MAX_BYTES) return void notify.error(`The logo must be under ${PICTURE_MAX_BYTES / 1024 ** 2} MB`);
     setUploading(true);
-    const ext = file.type === "image/png" ? "png" : file.type === "image/webp" ? "webp" : "jpg";
-    const path = `${userId}/logo-${Date.now()}.${ext}`;
-    const { error } = await createClient().storage.from("agent-logos").upload(path, file, { contentType: file.type });
-    setUploading(false);
-    if (error) return void notify.error("The logo was not uploaded", { description: "You can send the form without it." });
-    setLogo({ path, name: file.name });
+    try {
+      const webp = await (await import("@/lib/to-webp")).toWebp(file);
+      const path = `${userId}/logo-${Date.now()}.webp`;
+      const { error } = await createClient().storage.from("agent-logos").upload(path, webp, { contentType: webp.type });
+      if (error) throw error;
+      setLogo({ path, name: file.name });
+    } catch {
+      notify.error("The logo was not uploaded", { description: "You can send the form without it." });
+    } finally {
+      setUploading(false);
+    }
   }
 
   const about = (["partner_type", "company", "job_title", "agency_model"] as const).some(has);
@@ -263,7 +268,7 @@ export function ProfileCompleteForm({
             <Input id="cr_sales" name="cr_sales" defaultValue={draft.cr_sales ?? ""} maxLength={120} />
           </Field>
         ) : null}
-        <Field label="Your logo" htmlFor="logo" optional hint={logo ? `Uploaded: ${logo.name}` : "PNG, JPG or WebP, up to 5 MB. We use it on co-branded material."}>
+        <Field label="Your logo" htmlFor="logo" optional hint={logo ? `Uploaded: ${logo.name}` : "PNG, JPG or WebP, up to 40 MB. We use it on co-branded material."}>
           <Input
             id="logo"
             type="file"

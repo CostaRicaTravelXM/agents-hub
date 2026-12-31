@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import { unlinkSync } from "node:fs";
+import { statSync, unlinkSync } from "node:fs";
 import { DeleteObjectCommand, HeadObjectCommand } from "@aws-sdk/client-s3";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import sharp from "sharp";
@@ -66,6 +66,15 @@ async function testPicture(name: string, width: number, height: number, colour: 
   const file = path.join(os.tmpdir(), `${name}-${Date.now()}.jpg`);
   await sharp({ create: { width, height, channels: 3, background: colour } }).jpeg({ quality: 70 }).toFile(file);
   files.push(file);
+  return file;
+}
+
+/** A real photo as a PNG at banner size and beyond: well over 5 MB. */
+async function heavyPicture(name: string) {
+  const file = path.join(os.tmpdir(), `${name}-${Date.now()}.png`);
+  await sharp(path.join(process.cwd(), "public/photos/fam-trips/papagayo.jpg")).resize(4800, 1200, { fit: "cover" }).png({ compressionLevel: 1 }).toFile(file);
+  files.push(file);
+  expect(statSync(file).size).toBeGreaterThan(5 * 1024 * 1024);
   return file;
 }
 
@@ -202,8 +211,8 @@ test("an admin sets both banners, and an advisor sees them: the top one scrolls 
   await expect(page.getByRole("heading", { level: 1, name: "Home" })).toBeVisible();
   await expect(page.locator("[data-home-changed]")).toContainText("Nobody has changed Home yet");
   // The sizes for the design team are on the screen, one short line each.
-  await expect(page.locator('[data-banner-size="top"]')).toHaveText("2880 × 720 px. Keep the important part in the middle 1800 × 320. JPG, PNG or WebP up to 2 MB.");
-  await expect(page.locator('[data-banner-size="right"]')).toHaveText("600 × 2400 px. Keep the important part in the middle 460 × 1100. JPG, PNG or WebP up to 2 MB.");
+  await expect(page.locator('[data-banner-size="top"]')).toHaveText("2880 × 720 px. Keep the important part in the middle 1800 × 320. JPG, PNG or WebP up to 40 MB.");
+  await expect(page.locator('[data-banner-size="right"]')).toHaveText("600 × 2400 px. Keep the important part in the middle 460 × 1100. JPG, PNG or WebP up to 40 MB.");
   await expect(page.getByRole("link", { name: /Preview Home/ })).toHaveAttribute("href", "/dashboard");
 
   const forms = { top: page.locator('[data-banner-form="top"]'), right: page.locator('[data-banner-form="right"]') };
@@ -217,15 +226,16 @@ test("an admin sets both banners, and an advisor sees them: the top one scrolls 
   await forms.top.locator('input[type="file"]').setInputFiles({ name: "notes.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4") });
   await expect(forms.top.getByRole("alert")).toHaveText("That file type is not supported here.");
   // So is one over the limit.
-  await forms.top.locator('input[type="file"]').setInputFiles({ name: "huge.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(2 * 1024 * 1024 + 1) });
-  await expect(forms.top.getByRole("alert")).toHaveText("The file is larger than 2.0 MB.");
+  await forms.top.locator('input[type="file"]').setInputFiles({ name: "huge.jpg", mimeType: "image/jpeg", buffer: Buffer.alloc(40 * 1024 * 1024 + 1) });
+  await expect(forms.top.getByRole("alert")).toHaveText("The file is larger than 40.0 MB.");
 
-  // The top banner: one slide, with a link into the Hub.
+  // The top banner: one slide, with a link into the Hub. The file is over the old limits (noise does not
+  // compress), and it is stored light and as WebP.
   let signed = page.waitForResponse((r) => r.url().endsWith("/api/admin/upload") && r.request().method() === "POST");
-  await forms.top.locator('input[type="file"]').setInputFiles(await testPicture("e2e-home-top", 1440, 360, "#2f7031"));
+  await forms.top.locator('input[type="file"]').setInputFiles(await heavyPicture("e2e-home-top"));
   const topKey = (await (await signed).json()).key as string;
   uploaded.push(topKey);
-  expect(topKey).toMatch(/^images\/home\/[0-9a-f]{8}-e2e-home-top-\d+\.jpg$/);
+  expect(topKey).toMatch(/^images\/home\/[0-9a-f]{8}-e2e-home-top-\d+\.webp$/);
   await expect(forms.top.locator("[data-slide-row]")).toHaveCount(1, { timeout: 30_000 });
   // A link that is neither a Hub page nor https is refused.
   await forms.top.getByLabel("Link for slide 1").fill("http://plain.example/offer");
@@ -252,7 +262,7 @@ test("an admin sets both banners, and an advisor sees them: the top one scrolls 
   const { data: me } = await adminClient().from("profiles").select("id, full_name").eq("email", "admin@travelxm.test").single();
   expect(row!.updated_by).toBe(me!.id);
   const { client, buckets } = storageClient();
-  for (const key of [topKey, rightKey]) expect((await client.send(new HeadObjectCommand({ Bucket: buckets.public, Key: key }))).ContentType).toBe("image/jpeg");
+  for (const key of [topKey, rightKey]) expect((await client.send(new HeadObjectCommand({ Bucket: buckets.public, Key: key }))).ContentType).toBe("image/webp");
   await page.reload();
   await expect(page.locator("[data-home-changed]")).toContainText(`Last changed by ${me!.full_name}`);
   await expect(page.locator('[data-banner-form="top"]').getByLabel("Link for slide 1")).toHaveValue("/offers");
@@ -395,7 +405,15 @@ test("one picture per banner fits every screen: the safe zone printed in Admin i
       let line = `${width}x${height}  top ${t.width}x${t.height} (sees ${seenTop.width}x${seenTop.height})`;
       if (width >= 1280) {
         const r = await box(page, RIGHT);
-        expect(r).toEqual({ x: width - 20 - (width >= 1536 ? 300 : 260), y: 72, width: width >= 1536 ? 300 : 260, height: height - 92 });
+        if (height >= 860) expect(r).toEqual({ x: width - 20 - (width >= 1536 ? 300 : 260), y: 72, width: width >= 1536 ? 300 : 260, height: height - 92 });
+        else {
+          // A low screen: slimmer, and whole (1:4), so it goes on below the window.
+          const slim = Math.min(230, Math.max(180, width * 0.15));
+          expect(r.y).toBe(72);
+          expect(Math.abs(r.width - slim)).toBeLessThanOrEqual(1);
+          expect(Math.abs(r.height - 4 * slim)).toBeLessThanOrEqual(2);
+          expect(r.x + r.width).toBe(width - 20);
+        }
         const seenRight = note("right", r);
         line += `  right ${r.width}x${r.height} (sees ${seenRight.width}x${seenRight.height})`;
       } else {
@@ -414,6 +432,30 @@ test("one picture per banner fits every screen: the safe zone printed in Admin i
     expect(least[slot].width, `${slot}: safe width`).toBeGreaterThanOrEqual(BANNER_SPECS[slot].safeWidth);
     expect(least[slot].height, `${slot}: safe height`).toBeGreaterThanOrEqual(BANNER_SPECS[slot].safeHeight);
   }
+  await context.close();
+});
+
+test("on a low laptop screen the right banner is slim and whole: it scrolls with the page, then stays with its end in view", async ({ browser }) => {
+  const { context, page } = await as(browser, "agent@travelxm.test", { width: 1366, height: 650 });
+  await home(page);
+  const [a, b] = await servedPictures(page);
+  await setHome({ top_banner: carousel([slide(a)]), right_banner: sideBanner(b) });
+  await home(page);
+  const start = await box(page, RIGHT);
+  expect(start.y).toBe(72);
+  expect(start.width).toBeLessThan(210);
+  expect(start.y + start.height).toBeGreaterThan(650);
+  // The page keeps clear of it.
+  const container = await box(page, "main .xm-container");
+  expect(container.x + container.width).toBeLessThanOrEqual(start.x);
+  if (process.env.HOME_SHOTS) await page.screenshot({ path: `${process.env.HOME_SHOTS}/home-1366x650-top.png` });
+  await page.evaluate(() => window.scrollTo(0, 100));
+  expect((await box(page, RIGHT)).y).toBe(72 - 100);
+  await page.evaluate(() => window.scrollTo(0, 700));
+  const later = await box(page, RIGHT);
+  expect(Math.abs(later.y + later.height - (650 - 20))).toBeLessThanOrEqual(1);
+  if (process.env.HOME_SHOTS) await page.screenshot({ path: `${process.env.HOME_SHOTS}/home-1366x650-scrolled.png` });
+  expect(await sidewaysOverflow(page)).toBe(0);
   await context.close();
 });
 

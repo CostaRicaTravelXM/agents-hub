@@ -18,6 +18,9 @@ import { cn } from "@/lib/utils";
  *   the top banner, ends 20px above the bottom, and does not move when the page
  *   scrolls. The page keeps clear of it with padding, so it never covers
  *   anything. Below 1280px there is no room beside the sidebar and it is not shown.
+ * - On a low screen (under 860px, "short") that slot would be wide and stubby, so the
+ *   banner is slimmer there (--slim) and keeps its whole 1:4 shape, taller than the
+ *   window: it scrolls with the page until its end shows, and then stays.
  * - With no banner, or pictures that fail to load, Home is exactly the page it
  *   was: no empty slot and no reserved column.
  */
@@ -47,7 +50,11 @@ export function HomeFrame({
       data-top-banner={showTop ? "" : undefined}
       data-right-banner={showRight ? "" : undefined}
       // 260 or 300px of banner and 20px to the window edge. The page's own 32px gutter is the air between them.
-      className={cn("group/home", showRight && "xl:pr-[280px] 2xl:pr-[320px]")}
+      className={cn(
+        "group/home relative [--slim:clamp(180px,15vw,230px)]",
+        // Low screens: room for the slim banner, and never a page shorter than it.
+        showRight && "xl:pr-[280px] 2xl:pr-[320px] short:xl:min-h-[calc(92px+4*var(--slim))] short:xl:pr-[calc(20px+var(--slim))]",
+      )}
     >
       {showTop ? (
         // Never wider than 1920px, so the crop stays inside the safe zone on very wide screens.
@@ -67,7 +74,7 @@ export function HomeFrame({
       ) : null}
       {children}
       {showRight && right.image_key ? (
-        <div className="fixed top-[72px] right-5 bottom-5 z-10 hidden w-[260px] xl:block 2xl:w-[300px]">
+        <div className="fixed top-[72px] right-5 bottom-5 z-10 hidden w-[260px] xl:block 2xl:w-[300px] short:absolute short:w-(--slim) short:[a+main_&]:top-6">
           <HomeBanner
             data-home-banner="right"
             slot="right"
@@ -76,7 +83,7 @@ export function HomeFrame({
             label={slideLabel(1, 1)}
             countClicks={countClicks}
             onBroken={() => setRightBroken(true)}
-            className="xm-reveal h-full w-full rounded-lg"
+            className="xm-reveal h-full w-full rounded-lg short:sticky short:top-[min(72px,calc(100dvh-20px-4*var(--slim)))] short:aspect-[1/4] short:h-auto"
           />
         </div>
       ) : null}

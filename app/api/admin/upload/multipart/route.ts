@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getViewer, isStaff } from "@/lib/auth";
 import { canUpload } from "@/lib/permissions";
 import { abortMultipart, completeMultipart, createMultipart, deleteObject, objectSize, signedPartUrls } from "@/lib/storage";
-import { UPLOAD_RULES, isUploadKey, partSize, uploadDestination } from "@/lib/media";
+import { UPLOAD_RULES, isUploadKey, partSize, uploadDestination, uploadProblem } from "@/lib/media";
 
 const kind = z.enum(["video", "document", "image", "quote", "banner"]);
 const uploadId = z.string().min(1).max(1024);
@@ -44,12 +44,8 @@ export async function POST(request: NextRequest) {
   const rule = UPLOAD_RULES[req.kind];
 
   if (req.action === "create") {
-    if (!(rule.types as readonly string[]).includes(req.contentType)) {
-      return NextResponse.json({ error: `This file type is not allowed for ${req.kind} uploads.` }, { status: 400 });
-    }
-    if (req.size > rule.maxBytes) {
-      return NextResponse.json({ error: `File is too large. The limit is ${Math.round(rule.maxBytes / 1024 / 1024)} MB.` }, { status: 400 });
-    }
+    const problem = uploadProblem(req.kind, req.contentType, req.size);
+    if (problem) return NextResponse.json({ error: problem }, { status: 400 });
     const { bucket, key } = uploadDestination(req.kind, req.filename, req.scope);
     const size = partSize(req.size);
     const id = await createMultipart(bucket, key, req.contentType);

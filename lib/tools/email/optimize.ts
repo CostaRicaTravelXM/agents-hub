@@ -187,7 +187,7 @@ async function optimizeOne(
   };
 }
 
-interface Decoded {
+export interface Decoded {
   image: CanvasImageSource;
   width: number;
   height: number;
@@ -198,7 +198,7 @@ interface Decoded {
  * createImageBitmap handles every raster format the browser knows. Chrome refuses SVG there,
  * so SVG, and anything else that fails, falls back to an <img> element.
  */
-async function decode(bytes: Uint8Array, type: string): Promise<Decoded> {
+export async function decode(bytes: Uint8Array, type: string): Promise<Decoded> {
   const blob = new Blob([bytes.slice() as BlobPart], { type });
 
   if (type !== 'image/svg+xml') {
@@ -230,14 +230,14 @@ async function decode(bytes: Uint8Array, type: string): Promise<Decoded> {
   }
 }
 
-type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
+export type AnyCanvas = OffscreenCanvas | HTMLCanvasElement;
 
 /**
  * Uses OffscreenCanvas where it exists and a detached <canvas> otherwise. Safari only gained
  * OffscreenCanvas.convertToBlob recently, and this has to work in whatever browser the
  * office uses.
  */
-function render(source: Decoded, width: number, height: number): AnyCanvas {
+export function render(source: Decoded, width: number, height: number): AnyCanvas {
   const canvas: AnyCanvas =
     typeof OffscreenCanvas !== 'undefined'
       ? new OffscreenCanvas(width, height)
@@ -256,7 +256,7 @@ function context(canvas: AnyCanvas) {
   return canvas.getContext('2d') as OffscreenCanvasRenderingContext2D | CanvasRenderingContext2D;
 }
 
-function hasTransparency(canvas: AnyCanvas): boolean {
+export function hasTransparency(canvas: AnyCanvas): boolean {
   const { data } = context(canvas).getImageData(0, 0, canvas.width, canvas.height);
   for (let i = 3; i < data.length; i += 4) {
     if (data[i] < 255) return true;
@@ -264,7 +264,7 @@ function hasTransparency(canvas: AnyCanvas): boolean {
   return false;
 }
 
-async function encode(canvas: AnyCanvas, type: string, quality: number): Promise<Blob> {
+export async function encode(canvas: AnyCanvas, type: string, quality: number): Promise<Blob> {
   if (type === 'image/jpeg') {
     // JPG has no alpha channel. Paint white under the image so any stray transparent pixel
     // comes out white rather than black.

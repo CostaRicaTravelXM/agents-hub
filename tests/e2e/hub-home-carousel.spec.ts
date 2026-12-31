@@ -397,7 +397,7 @@ test("Admin > Home: slides are added, reordered by buttons and by dragging, remo
   await form.locator('input[type="file"]').setInputFiles(file);
   const key = (await (await signed).json()).key as string;
   uploaded.push(key);
-  expect(key).toMatch(/^images\/home\/[0-9a-f]{8}-e2e-home-slide-\d+\.jpg$/);
+  expect(key).toMatch(/^images\/home\/[0-9a-f]{8}-e2e-home-slide-\d+\.webp$/);
   await expect(rows).toHaveCount(3, { timeout: 30_000 });
   await form.getByLabel("Link for slide 3").fill("https://www.travelxm.com/green-season");
   await save.click();
@@ -407,7 +407,7 @@ test("Admin > Home: slides are added, reordered by buttons and by dragging, remo
     slides: [{ image_key: c, link: null, until: "2031-05-20" }, { image_key: a, link: "/offers", until: null }, { image_key: key, link: "https://www.travelxm.com/green-season", until: null }],
   });
   const { client, buckets } = storageClient();
-  expect((await client.send(new HeadObjectCommand({ Bucket: buckets.public, Key: key }))).ContentType).toBe("image/jpeg");
+  expect((await client.send(new HeadObjectCommand({ Bucket: buckets.public, Key: key }))).ContentType).toBe("image/webp");
 
   // It all comes back after a reload. Removing the uploaded slide and saving also removes its file;
   // a picture that belongs to a course is never deleted.

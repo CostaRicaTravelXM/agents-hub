@@ -2,6 +2,9 @@
 @import "../styles/tokens.css";
 @import "../styles/reader.css";
 
+/* A laptop with a low screen (1366 x 768 and the like), where the browser leaves little height. */
+@custom-variant short (@media (max-height: 859px));
+
 /* Tailwind theme mapped onto the brand tokens.
    Default palettes, radii and shadows are reset so only brand values exist. */
 @theme inline {

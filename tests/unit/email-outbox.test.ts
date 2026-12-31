@@ -5,6 +5,8 @@ const db = vi.hoisted(() => ({
   rpc: vi.fn(),
   writes: [] as { table: string; op: string; values: unknown; options?: unknown }[],
   failWrite: null as null | ((values: Record<string, unknown>) => boolean),
+  /** The Booking number the request has by now. */
+  number: null as string | null,
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createServiceClient: () => ({
@@ -15,7 +17,7 @@ vi.mock("@/lib/supabase/server", () => ({
         {},
         {
           get(_t, prop: string) {
-            if (prop === "then") return (resolve: (v: unknown) => void) => resolve({ data: null, error: refused ? { message: "connection lost" } : null });
+            if (prop === "then") return (resolve: (v: unknown) => void) => resolve({ data: table === "hub_quote_requests" ? { zoho_deal_number: db.number } : null, error: refused ? { message: "connection lost" } : null });
             return (...args: unknown[]) => {
               if (prop === "update" || prop === "insert" || prop === "upsert") {
                 db.writes.push({ table, op: prop, values: args[0], options: args[1] });
@@ -34,7 +36,7 @@ vi.mock("@/lib/supabase/server", () => ({
 const mail = vi.hoisted(() => ({ sendMail: vi.fn(), mailConfigured: vi.fn(() => true) }));
 vi.mock("@/lib/mail", () => mail);
 
-import { flushOutbox, queueStaffMailboxes } from "@/lib/hub/email-outbox";
+import { flushOutbox, queueStaffMailboxes, withBookingNumber } from "@/lib/hub/email-outbox";
 
 const row = (over: Record<string, unknown> = {}) => ({ id: 7, user_id: null, to_email: "kate@sunlit.test", kind: "quote", subject: "Your quote is ready", payload: { heading: "Your quote is ready" }, attempts: 1, ...over });
 const claimed = (...rows: Record<string, unknown>[]) =>
@@ -45,6 +47,7 @@ beforeEach(() => {
   db.rpc.mockReset();
   db.writes = [];
   db.failWrite = null;
+  db.number = null;
   mail.sendMail.mockReset();
   mail.sendMail.mockResolvedValue(undefined);
   vi.stubEnv("NEXT_PUBLIC_APP_URL", "https://hub.test");
@@ -178,6 +181,47 @@ describe("what the team's mailbox is told (C10)", () => {
     const queued = db.writes.filter((w) => w.table === "hub_email_outbox");
     expect(queued).toHaveLength(1);
     expect((queued[0].values as { payload: { details: unknown } }[])[0].payload.details).toEqual([["Travelers", "2 adults"], ["Dates", "Flexible"]]);
+  });
+});
+
+describe("the Booking number in an email about a request", () => {
+  // Written before Zoho answered: the Hub's own count, one away from Zoho's.
+  const early = (href: string, over: Record<string, unknown> = {}) =>
+    row({ subject: "New quote request · Request #1007", payload: { heading: "New quote request", href, quote: "Family trip", ref: "Request #1007" }, created_at: new Date().toISOString(), ...over });
+  const zohoOn = () => {
+    for (const [k, v] of Object.entries({ ZOHO_CLIENT_ID: "a", ZOHO_CLIENT_SECRET: "b", ZOHO_REFRESH_TOKEN: "c", ZOHO_ACCOUNTS_URL: "http://localhost:1", ZOHO_API_URL: "http://localhost:1" })) vi.stubEnv(k, v);
+  };
+  const sent = () => mail.sendMail.mock.calls[0][0] as { subject: string; text: string; html: string };
+
+  it("is Zoho's when the email leaves, in the subject and inside, for the team and for the advisor", async () => {
+    db.number = "Booking-1006";
+    claimed(early("/admin/quotes/1007"));
+    await flushOutbox({ kind: "quote" });
+    expect(sent().subject).toBe("New quote request · Booking-1006");
+    for (const part of [sent().text, sent().html]) {
+      expect(part).toContain("Booking-1006 · Family trip");
+      expect(part).not.toContain("#1007");
+    }
+    mail.sendMail.mockClear();
+    claimed(early("/quotes/1007"));
+    await flushOutbox({ kind: "quote" });
+    expect(sent().text).toContain("Booking-1006 · Family trip");
+  });
+
+  it("is waited for a few minutes; after that the team is told there is none yet", async () => {
+    zohoOn();
+    claimed(early("/admin/quotes/1007"));
+    await flushOutbox({ kind: "quote" });
+    expect(mail.sendMail).not.toHaveBeenCalled();
+    expect(db.writes.at(-1)!.values).toMatchObject({ attempts: 0, claimed_at: null });
+    claimed(early("/admin/quotes/1007", { created_at: new Date(Date.now() - 6 * 60_000).toISOString() }));
+    await flushOutbox({ kind: "quote" });
+    expect(sent().subject).toBe("New quote request · Hub request #1007, no Booking number yet");
+  });
+
+  it("never touches a trip's name that only looks like one", () => {
+    expect(withBookingNumber("Request #1007 for the Millers", 1007, "Booking-1006")).toBe("Request #1007 for the Millers");
+    expect(withBookingNumber("Quote accepted · Request #11007", 1007, "Booking-1006")).toBe("Quote accepted · Request #11007");
   });
 });
 

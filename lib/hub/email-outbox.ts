@@ -38,8 +38,26 @@ function threadQuote(row: { kind: string; payload: unknown }): number | null {
   return m ? Number(m[1]) : null;
 }
 
-/** How long the first email of a request waits for its Booking number, which goes in the subject of every one after it. */
+/** The request any quote email is about, whether it goes to the advisor or to the team. */
+function quoteOf(row: { kind: string; payload: unknown }): number | null {
+  const href = (row.payload as { href?: unknown } | null)?.href;
+  const m = row.kind === "quote" && typeof href === "string" ? /^\/(?:admin\/)?quotes\/(\d{1,15})$/.exec(href) : null;
+  return m ? Number(m[1]) : null;
+}
+
+/** How long an email about a request waits for its Booking number. */
 const WAIT_FOR_NUMBER = 5 * 60_000;
+
+/**
+ * An email is written before Zoho has answered, so it says "Request #1007", the Hub's own
+ * count. That count runs close to Zoho's (Booking-1006) and reads like a wrong Booking
+ * number. When the email leaves, the real number goes in its place.
+ */
+export function withBookingNumber(text: string, quoteId: number, number: string): string {
+  const own = `Request #${quoteId}`;
+  if (text !== own && !text.endsWith(` · ${own}`)) return text;
+  return text.slice(0, -own.length) + number;
+}
 
 export type FlushResult = { configured: boolean; sent: number; failed: number };
 
@@ -67,14 +85,21 @@ export async function flushOutbox(opts: { kind?: "quote" | "announcement" | "sys
     for (const row of rows) {
       let left = false;
       try {
-        const quoteId = threadQuote(row);
+        const about = quoteOf(row);
+        const threadId = threadQuote(row);
+        let number = "";
         let thread: { subject: string; mark: string; reply_to: string | null } | undefined;
-        if (quoteId) {
+        if (about) {
           const wait = zohoConfigured() && Date.now() - Date.parse(row.created_at) < WAIT_FOR_NUMBER;
-          const { data, error: threadError } = await supabase.rpc("hub_quote_email_thread", { p_quote: quoteId, p_wait: wait });
-          if (threadError) throw new Error(threadError.message);
-          thread = data?.[0];
-          if (!thread && wait) {
+          const { data: quote, error: quoteError } = await supabase.from("hub_quote_requests").select("zoho_deal_number").eq("id", about).maybeSingle();
+          if (quoteError) throw new Error(quoteError.message);
+          number = quote?.zoho_deal_number ?? "";
+          if (threadId) {
+            const { data, error: threadError } = await supabase.rpc("hub_quote_email_thread", { p_quote: threadId, p_wait: wait });
+            if (threadError) throw new Error(threadError.message);
+            thread = data?.[0];
+          }
+          if (wait && !number && !thread) {
             // Not a failed try: it goes out in a minute, with the number or, after five, without it.
             await supabase.from("hub_email_outbox").update({ claimed_at: null, attempts: row.attempts - 1, not_before: new Date(Date.now() + 60_000).toISOString() }).eq("id", row.id);
             continue;
@@ -85,7 +110,10 @@ export async function flushOutbox(opts: { kind?: "quote" | "announcement" | "sys
           const { data: token } = await supabase.rpc("hub_unsubscribe_token", { p_user: row.user_id });
           if (token) unsubscribeUrl = `${appUrl}/unsubscribe?t=${token}`;
         }
+        // Still no number: the team is told so in as many words.
+        if (about && !number && !threadId) number = `Hub request #${about}, no Booking number yet`;
         let payload = readPayload(row.payload);
+        if (about && number && payload.ref) payload.ref = withBookingNumber(payload.ref, about, number);
         let extra: { unsubscribeLabel?: string; footer?: string } = {};
         // An email about a request the team created: its button is a link made now, for
         // this email only. It opens that one request for 5 days, and replaces any earlier link.
@@ -115,7 +143,7 @@ export async function flushOutbox(opts: { kind?: "quote" | "announcement" | "sys
         const desk = deskEmailOf(row.payload);
         await sendMail({
           to: [row.to_email],
-          subject: thread?.subject ?? row.subject,
+          subject: thread?.subject ?? (about && number ? withBookingNumber(row.subject, about, number) : row.subject),
           html: desk ? renderDeskDigestHtml(desk, appUrl) : renderNotificationHtml(payload, options),
           text: desk ? renderDeskDigestText(desk, appUrl) : renderNotificationText(payload, options),
           messageId: messageId(`outbox-${row.id}`, appUrl),

@@ -139,14 +139,16 @@ export function Uploader({
     return () => report(-1);
   }, [busy, report]);
 
-  const start = async (file: File) => {
+  const start = async (chosen: File) => {
     setError(null);
     const rule = UPLOAD_RULES[kind];
-    const type = file.type || "application/octet-stream";
-    if (!(rule.types as readonly string[]).includes(type)) return setError("That file type is not supported here.");
-    if (file.size > rule.maxBytes) return setError(`The file is larger than ${formatBytes(rule.maxBytes)}.`);
+    if (!(rule.types as readonly string[]).includes(chosen.type)) return setError("That file type is not supported here.");
+    if (chosen.size > rule.maxBytes) return setError(`The file is larger than ${formatBytes(rule.maxBytes)}.`);
     setProgress(0);
     try {
+      // Pictures become WebP here, in the browser: the original never reaches storage.
+      const file = chosen.type.startsWith("image/") ? await (await import("@/lib/to-webp")).toWebp(chosen) : chosen;
+      const type = file.type;
       const send = async () => {
         if (file.size > MULTIPART_THRESHOLD) return uploadInParts(kind, file, type, scope, setProgress);
         const sign = await postJson<{ url: string; key: string; headers: Record<string, string> }>("/api/admin/upload", {

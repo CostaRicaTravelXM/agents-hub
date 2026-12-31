@@ -36,7 +36,7 @@ function SizeLine({ slot }: { slot: BannerSlot }) {
   const s = BANNER_SPECS[slot];
   return (
     <p data-banner-size={slot} className="text-[15px] text-muted">
-      {s.width} × {s.height} px. Keep the important part in the middle {s.safeWidth} × {s.safeHeight}. JPG, PNG or WebP up to 2 MB.
+      {s.width} × {s.height} px. Keep the important part in the middle {s.safeWidth} × {s.safeHeight}. JPG, PNG or WebP up to 40 MB.
     </p>
   );
 }
@@ -242,7 +242,7 @@ function Slides({
               kind="banner"
               scope="home"
               label="Add a slide"
-              hint="JPG, PNG or WebP, up to 2 MB."
+              hint="JPG, PNG or WebP, up to 40 MB. The Hub makes it lighter for you."
               className="mt-5"
               onUploaded={(u) => {
                 setRows((rs) => (rs.length >= MAX_SLIDES ? rs : [...rs, { id: nextId.current++, image_key: u.key, link: "", until: "" }]));
@@ -291,7 +291,7 @@ function RightBanner({ image, setImage, link, setLink, clicks }: { image: string
             kind="banner"
             scope="home"
             label="Picture"
-            hint="JPG, PNG or WebP, up to 2 MB."
+            hint="JPG, PNG or WebP, up to 40 MB. The Hub makes it lighter for you."
             current={image ? { name: image.split("/").pop() ?? "banner" } : null}
             onUploaded={(u) => setImage(u.key)}
             // No picture, no banner: there is nothing else to switch off.

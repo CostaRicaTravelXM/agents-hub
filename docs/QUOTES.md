@@ -168,6 +168,7 @@ Tests: `supabase/tests/hub_quote_emails.test.sql`, `tests/unit/inbound.test.ts`,
 **What the Hub sends**
 - Every email to the advisor and to people in copy about one request has the same subject, "Booking-0971 · Johnson family", and a hidden mark, so mail programs keep them in one thread. The subject is set when the first email leaves and never changes: a changed subject splits the thread.
 - The first email waits up to 5 minutes for the Booking number from Zoho. After that the thread uses "Request #1692".
+- Emails to the team wait the same 5 minutes. Every email, to the team or the advisor, takes the Booking number when it leaves, not when it was written: the Hub's own count ("Request #1007") runs close to Zoho's ("Booking-1006") and was read as a wrong Booking number. If there is still none, the team reads "Hub request #1007, no Booking number yet".
 - With `QUOTE_REPLY_TO` set, the advisor can press Reply. Emails to the team are not part of the thread.
 
 **What the Hub reads**

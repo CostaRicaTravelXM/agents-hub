@@ -3,7 +3,7 @@ import { z } from "zod";
 import { getViewer, isStaff } from "@/lib/auth";
 import { canUpload } from "@/lib/permissions";
 import { signedPutUrl } from "@/lib/storage";
-import { UPLOAD_RULES, uploadDestination } from "@/lib/media";
+import { uploadDestination, uploadProblem } from "@/lib/media";
 
 const body = z.object({
   kind: z.enum(["video", "document", "image", "quote", "banner"]),
@@ -20,13 +20,8 @@ export async function POST(request: NextRequest) {
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Invalid upload request" }, { status: 400 });
   const { kind, filename, contentType, size, scope } = parsed.data;
-  const rule = UPLOAD_RULES[kind];
-  if (!(rule.types as readonly string[]).includes(contentType)) {
-    return NextResponse.json({ error: `This file type is not allowed for ${kind} uploads.` }, { status: 400 });
-  }
-  if (size > rule.maxBytes) {
-    return NextResponse.json({ error: `File is too large. The limit is ${Math.round(rule.maxBytes / 1024 / 1024)} MB.` }, { status: 400 });
-  }
+  const problem = uploadProblem(kind, contentType, size);
+  if (problem) return NextResponse.json({ error: problem }, { status: 400 });
   const { bucket, key } = uploadDestination(kind, filename, scope);
   const { url, headers } = await signedPutUrl(bucket, key, contentType);
   return NextResponse.json({ url, headers, key, bucket });

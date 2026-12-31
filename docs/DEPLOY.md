@@ -67,6 +67,8 @@ Done: buckets `academy-public` and `academy-private`, and `media.travelxm.com` s
 
 Videos and PDFs come straight from R2, not from Cloudflare's cache: signed links can't go through a custom domain, and Cloudflare caches nothing over 512 MB on the Free to Business plans. R2 charges nothing for downloads. If agents report buffering on phones, Cloudflare Stream is the next step.
 
+Pictures are stored as WebP only: the browser converts them before the upload (`lib/to-webp.ts`), or `/api/hub/webp` does it for Safari, which cannot. The upload routes refuse any other picture. Two exceptions on purpose: the email image tool (Outlook does not show WebP) and files that arrive attached to an email.
+
 ## 4. Supabase: the new project
 
 > **Done on 2026-11-09:** project `agents-hub` (ref `fkqwdfhfljhnjdjcuhkh`, East US) created and linked; all 17 migrations applied; the check in step 3 matched (0 courses, 13 FAM trips, 1 Marketing link, 0 accounts); steps 4, 5 and 8 applied with `supabase config push` from a production-only config (Site URL, redirect, password rules, the four TravelXM email templates). Security advisor: no errors, only warnings about functions the app calls on purpose. Still to do: step 6 (keys into the env file and Vercel) and step 7 (SMTP).

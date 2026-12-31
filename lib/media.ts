@@ -8,6 +8,9 @@ export function mediaUrl(key: string | null | undefined): string | null {
   return `${base}/${key}`;
 }
 
+/** The largest picture a person may choose. What is stored is far smaller: the browser turns it into WebP first (lib/to-webp.ts). */
+export const PICTURE_MAX_BYTES = 40 * 1024 ** 2;
+
 export const UPLOAD_RULES = {
   // R2 takes at most 5 GiB in one PUT; larger files go up in parts, so this is our own cap.
   video: { bucket: "private", folder: "videos", maxBytes: 5 * 1024 ** 3, types: ["video/mp4", "video/webm", "video/quicktime"] },
@@ -31,12 +34,21 @@ export const UPLOAD_RULES = {
   },
   // A quote sent to an advisor as a PDF. Private: only that advisor and the team open it.
   quote: { bucket: "private", folder: "quotes", maxBytes: 50 * 1024 ** 2, types: ["application/pdf"] },
-  image: { bucket: "public", folder: "images", maxBytes: 15 * 1024 ** 2, types: ["image/jpeg", "image/png", "image/webp", "image/avif"] },
-  // The two Home banners (Admin > Home). Small on purpose: Home loads them before anything else.
-  banner: { bucket: "public", folder: "images", maxBytes: 2 * 1024 ** 2, types: ["image/jpeg", "image/png", "image/webp"] },
+  image: { bucket: "public", folder: "images", maxBytes: PICTURE_MAX_BYTES, types: ["image/jpeg", "image/png", "image/webp", "image/avif"] },
+  // The two Home banners (Admin > Home).
+  banner: { bucket: "public", folder: "images", maxBytes: PICTURE_MAX_BYTES, types: ["image/jpeg", "image/png", "image/webp"] },
 } as const;
 
 export type UploadKind = keyof typeof UPLOAD_RULES;
+
+/** Why storage will not take this file, or null when it will. Pictures are stored as WebP only. */
+export function uploadProblem(kind: UploadKind, contentType: string, size: number): string | null {
+  const rule = UPLOAD_RULES[kind];
+  if (!(rule.types as readonly string[]).includes(contentType)) return `This file type is not allowed for ${kind} uploads.`;
+  if (contentType.startsWith("image/") && contentType !== "image/webp") return "This picture was not optimized. Reload the page and upload it again.";
+  if (size > rule.maxBytes) return `File is too large. The limit is ${Math.round(rule.maxBytes / 1024 / 1024)} MB.`;
+  return null;
+}
 
 const IMAGE_EXTENSIONS = ["jpg", "jpeg", "png", "webp"];
 

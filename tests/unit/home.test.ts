@@ -30,7 +30,7 @@ import {
 } from "@/lib/hub/home";
 import { hubToday } from "@/lib/hub/today";
 import { MODULES, FULL_ACCESS, allows, moduleForPath } from "@/lib/permissions";
-import { UPLOAD_RULES, isUploadKey, uploadDestination } from "@/lib/media";
+import { UPLOAD_RULES, isUploadKey, uploadDestination, uploadProblem } from "@/lib/media";
 
 const ids = (list: { id: string }[]) => list.map((s) => s.id);
 const KEY = "images/home/0a1b2c3d-summer.jpg";
@@ -239,15 +239,27 @@ describe("the right banner", () => {
     expect([BANNER_SPECS.right.width, BANNER_SPECS.right.height, BANNER_SPECS.right.safeWidth, BANNER_SPECS.right.safeHeight]).toEqual([600, 2400, 460, 1100]);
   });
 
-  it("the banner upload takes JPG, PNG and WebP up to 2 MB, and its keys are ones Home accepts", () => {
+  it("the banner upload takes JPG, PNG and WebP up to 40 MB, and its keys are ones Home accepts", () => {
     expect(UPLOAD_RULES.banner.types).toEqual(["image/jpeg", "image/png", "image/webp"]);
-    expect(UPLOAD_RULES.banner.maxBytes).toBe(2 * 1024 * 1024);
+    expect(UPLOAD_RULES.banner.maxBytes).toBe(40 * 1024 * 1024);
     expect(UPLOAD_RULES.banner.bucket).toBe("public");
     const { key } = uploadDestination("banner", "Green Season 2027.JPG", "home", "0a1b2c3d");
     expect(key).toBe("images/home/0a1b2c3d-green-season-2027.jpg");
     expect(isUploadKey("banner", key)).toBe(true);
     expect(normalizeBanner({ image_key: key }).image_key).toBe(key);
     expect(normalizeCarousel({ slides: [{ image_key: key }] }).slides[0].image_key).toBe(key);
+  });
+
+  it("storage takes pictures as WebP only, and other files as they are", () => {
+    for (const kind of ["banner", "image", "document"] as const) {
+      expect(uploadProblem(kind, "image/webp", 900_000)).toBeNull();
+      expect(uploadProblem(kind, "image/jpeg", 900_000)).toMatch(/not optimized/);
+      expect(uploadProblem(kind, "image/png", 900_000)).toMatch(/not optimized/);
+    }
+    expect(uploadProblem("document", "application/pdf", 900_000)).toBeNull();
+    expect(uploadProblem("video", "video/mp4", 900_000)).toBeNull();
+    expect(uploadProblem("banner", "application/pdf", 900_000)).toMatch(/not allowed/);
+    expect(uploadProblem("banner", "image/webp", 41 * 1024 * 1024)).toMatch(/limit is 40 MB/);
   });
 });
 
