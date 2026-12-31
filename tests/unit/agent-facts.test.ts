@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { agentFacts, crmFields, crmText, type AgentInfo } from "@/lib/hub/agent-facts";
+import { agentFacts, cardRows, crmFields, crmText, type AgentInfo } from "@/lib/hub/agent-facts";
 import { closeHostMatch, isNewAgency } from "@/lib/hub/host-match";
 import { findRecordsByEmails, resetZohoToken } from "@/lib/zoho/client";
 
@@ -20,6 +20,19 @@ describe("everything we know about an agent", () => {
     expect(value(i, "mobile").value).toBe("+1 786 555 0101");
     expect(value(i, "company")).toMatchObject({ value: "Sunlit Travel", inZoho: "Sunlit Group" });
     expect([value(i, "city").value, value(i, "zoho_owner").value, value(i, "zoho_created").value]).toEqual(["Miami", "Dana", "2026-03-02"]);
+  });
+
+  it("puts a number on the card even when only Zoho has it, or only a mobile is known", () => {
+    const blank = { company: null, country: null, phone: null, job_title: null, is_independent: false };
+    const phoneRow = (over: Partial<AgentInfo>) => cardRows(info({ profile: blank, ...over }))[1];
+    const zoho = (record: Record<string, unknown>): Partial<AgentInfo> => ({ crm: { module: "Leads", id: "1", record } });
+    expect(phoneRow(zoho({ Mobile: "+1 786 555 0101" }))).toEqual(["Mobile", "+1 786 555 0101"]);
+    expect(phoneRow(zoho({ Phone: "+1 305 555 0100", Mobile: "+1 786 555 0101" }))).toEqual(["Phone", "+1 305 555 0100"]);
+    expect(phoneRow({ answers: { mobile: "+1 786 555 0101" } })).toEqual(["Mobile", "+1 786 555 0101"]);
+    expect(phoneRow({})).toEqual(["Phone", ""]);
+    // The number kept in the Hub stays first.
+    expect(cardRows(info(zoho({ Phone: "+1 999 555 0199", Company: "Other", Country: "Canada" })))).toEqual([["Agency", "Sunlit Travel"], ["Phone", "+1 305 555 0100"], ["Country", "United States"]]);
+    expect(cardRows(info({ profile: { ...blank, is_independent: true }, ...zoho({ Country: "Canada" }) }))).toEqual([["Agency", "Independent agent"], ["Phone", ""], ["Country", "Canada"]]);
   });
 
   it("reads a Lead's own address fields", () => {

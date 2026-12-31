@@ -150,3 +150,13 @@ export function agentFacts(info: AgentInfo): Fact[] {
     return { key, label, group, value, inZoho: inZoho && !same(key, inZoho, value) ? inZoho : null };
   });
 }
+
+/** The short card of an agent's page: a mobile stands in when it is the only number known. */
+export function cardRows(info: AgentInfo): [string, string][] {
+  const v = Object.fromEntries(agentFacts(info).map((f) => [f.key, f.value])) as Record<FactKey, string>;
+  return [
+    ["Agency", info.profile.is_independent ? "Independent agent" : v.company],
+    v.mobile && !v.phone ? [A.mobile, v.mobile] : [A.phone, v.phone],
+    ["Country", v.country],
+  ];
+}

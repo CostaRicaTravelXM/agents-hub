@@ -1,6 +1,7 @@
 import "server-only";
+import { cache } from "react";
 import type { AgentInfo, CrmRecord } from "@/lib/hub/agent-facts";
-import type { createServiceClient } from "@/lib/supabase/server";
+import { createServiceClient } from "@/lib/supabase/server";
 import { findRecordsByEmails, zohoConfigured } from "@/lib/zoho/client";
 
 type Service = ReturnType<typeof createServiceClient>;
@@ -41,3 +42,9 @@ export async function loadAgentInfo(agents: { id: string; email: string }[], sup
   }
   return { reached, info };
 }
+
+/** One agent, asked for once per page however many parts of it need the answer. */
+export const loadAgent = cache(async (id: string, email: string) => {
+  const { reached, info } = await loadAgentInfo([{ id, email }], createServiceClient());
+  return { reached, agent: info.get(id)! };
+});

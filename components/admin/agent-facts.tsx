@@ -2,9 +2,8 @@ import { ExternalLink } from "lucide-react";
 import { Fold } from "@/components/admin/editor";
 import { Panel } from "@/components/admin/ui";
 import { FACT_GROUPS, agentFacts, crmFields, type Fact } from "@/lib/hub/agent-facts";
-import { loadAgentInfo } from "@/lib/hub/agent-info";
+import { loadAgent } from "@/lib/hub/agent-info";
 import { env } from "@/lib/env";
-import { createServiceClient } from "@/lib/supabase/server";
 
 const TITLE = "Everything we know";
 
@@ -20,8 +19,7 @@ function Value({ fact: { key, value } }: { fact: Fact }) {
 
 /** What the Hub and Zoho hold about one agent, in one place. Streamed: it waits for Zoho, the page does not. */
 export async function AgentFacts({ id, email }: { id: string; email: string }) {
-  const { reached, info } = await loadAgentInfo([{ id, email }], createServiceClient());
-  const agent = info.get(id)!;
+  const { reached, agent } = await loadAgent(id, email);
   const facts = agentFacts(agent);
   const missing = facts.filter((f) => !f.value && f.group !== "Zoho").map((f) => f.label);
   const { crm } = agent;

@@ -14,6 +14,8 @@ import { RoleSelect } from "@/components/admin/role-select";
 import { ResendInvite } from "@/components/admin/invite-agent";
 import { CrmRetry } from "@/components/admin/crm-retry";
 import { SecondEmails, VerifyNow } from "@/components/admin/advisor-account";
+import { cardRows } from "@/lib/hub/agent-facts";
+import { loadAgent } from "@/lib/hub/agent-info";
 import { plainCrmError } from "@/lib/hub/crm-errors";
 import { Avatar } from "@/components/shell/user-menu";
 import { Badge, ProgressBar } from "@/components/ui/surface";
@@ -41,6 +43,11 @@ function Facts({ rows }: { rows: [string, string | null | undefined][] }) {
       <dd className="text-right break-words text-ink">{v || "–"}</dd>
     </div>
   ));
+}
+
+/** The card's contact lines, with what Zoho knows where the Hub has nothing. */
+async function ContactFacts({ id, email }: { id: string; email: string }) {
+  return <Facts rows={cardRows((await loadAgent(id, email)).agent)} />;
 }
 
 /** Zoho's own words, for whoever has to look into it. */
@@ -118,6 +125,15 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
   if (verification && summary?.profile_owed) {
     owed.push({ kind: "profile", title: "The completed profile is not in Zoho yet", label: "the completed profile", error: verification.crm_sync_error, attempts: verification.crm_sync_attempts });
   }
+  const hubContact = (
+    <Facts
+      rows={[
+        ["Agency", person.is_independent ? "Independent agent" : person.company],
+        ["Phone", person.phone],
+        ["Country", person.country],
+      ]}
+    />
+  );
   // Sent, with something left for a person to look at (a phone left out, an agency not linked).
   const profileRemark = verification?.crm_synced_at ? verification.crm_sync_error : null;
 
@@ -156,14 +172,14 @@ export default async function AgentPage({ params }: PageProps<"/admin/agents/[id
               </div>
             </div>
             <dl className="mt-5 space-y-3 border-t border-line pt-5 text-[15px]">
-              <Facts
-                rows={[
-                  ["Agency", person.is_independent ? "Independent agent" : person.company],
-                  ["Phone", person.phone],
-                  ["Country", person.country],
-                  ["Last seen", person.last_seen_at ? formatDate(person.last_seen_at) : null],
-                ]}
-              />
+              {person.role === "agent" ? (
+                <Suspense fallback={hubContact}>
+                  <ContactFacts id={person.id} email={person.email} />
+                </Suspense>
+              ) : (
+                hubContact
+              )}
+              <Facts rows={[["Last seen", person.last_seen_at ? formatDate(person.last_seen_at) : null]]} />
             </dl>
             {owed.map((o) => (
               <div key={o.kind} className="mt-5 space-y-3 border-t border-line pt-5" data-crm-owed={o.kind}>
